@@ -18,6 +18,7 @@ import 'package:diapredict_app/public/language_switch.dart';
 import 'package:diapredict_app/public/public_screening_screen.dart';
 import 'package:diapredict_app/public/public_strings.dart';
 import 'package:diapredict_app/public/screening_rules.dart';
+import 'package:diapredict_app/screens/landing_screen.dart';
 import 'package:diapredict_app/screens/login_screen.dart';
 import 'package:diapredict_app/theme/app_theme.dart';
 import 'package:flutter/material.dart';
@@ -157,6 +158,16 @@ Future<void> openApp(WidgetTester tester, Widget home) async {
   await settle(tester);
 }
 
+// The landing page (the app's first page when nobody is logged in),
+// with the logo loaded before the first picture.
+Future<void> openLanding(WidgetTester tester) async {
+  await openApp(tester, const LandingScreen());
+  await tester.runAsync(() => precacheImage(
+      const AssetImage('assets/images/logo.png'),
+      tester.element(find.byType(LandingScreen))));
+  await settle(tester);
+}
+
 // ---------- Acting like a user ----------
 
 Future<void> tapFinder(WidgetTester tester, Finder finder) async {
@@ -169,11 +180,11 @@ Future<void> tapFinder(WidgetTester tester, Finder finder) async {
 Future<void> tapText(WidgetTester tester, String text) =>
     tapFinder(tester, find.text(text).first);
 
-// Opens the self-check like a user: from the button on the login screen.
-// So the form has the same back arrow as in the real app.
+// Opens the self-check like a user: from the green card on the landing
+// page. So the form has the same back arrow as in the real app.
 Future<void> openForm(WidgetTester tester) async {
-  await openApp(tester, const LoginScreen());
-  await tapText(tester, 'Saringan kendiri awam (tanpa akaun)');
+  await openLanding(tester);
+  await tapText(tester, 'Saringan Kendiri Awam');
   expect(find.byType(PublicScreeningScreen), findsOneWidget);
 }
 
@@ -270,13 +281,12 @@ void main() {
     outDir.createSync(recursive: true);
   });
 
-  testWidgets('01 login button', (tester) async {
-    await openApp(tester, const LoginScreen());
-    await tester.runAsync(() => precacheImage(
-        const AssetImage('assets/images/logo.png'),
-        tester.element(find.byType(LoginScreen))));
-    await settle(tester);
-    await shoot(tester, '01_login_button');
+  testWidgets('01 landing page, 19 staff login', (tester) async {
+    await openLanding(tester);
+    await shoot(tester, '01_landing');
+    await tapText(tester, 'Kakitangan Kesihatan');
+    expect(find.byType(LoginScreen), findsOneWidget);
+    await shoot(tester, '19_staff_login');
   });
 
   testWidgets('02-03 empty form and errors', (tester) async {

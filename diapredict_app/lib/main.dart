@@ -4,7 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import 'services/supa.dart';
 import 'theme/app_theme.dart';
-import 'screens/login_screen.dart';
+import 'screens/landing_screen.dart';
 import 'screens/account_status_screen.dart';
 import 'screens/admin/admin_shell.dart';
 import 'screens/clinician/clinician_shell.dart';
@@ -33,7 +33,7 @@ class DiaPredictApp extends StatelessWidget {
 }
 
 // Step 1: is anyone signed in?
-//   No  -> Login screen
+//   No  -> Landing page (public self-check or staff login)
 //   Yes -> ProfileGate checks the user's account status in the pengguna table
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
@@ -46,11 +46,11 @@ class AuthGate extends StatelessWidget {
         if (!snapshot.hasData && sb.auth.currentSession == null) {
           return snapshot.connectionState == ConnectionState.waiting
               ? const _LoadingScreen()
-              : const LoginScreen();
+              : const LandingScreen();
         }
         final user = sb.auth.currentSession?.user;
         if (user == null) {
-          return const LoginScreen();
+          return const LandingScreen();
         }
         // the key makes a new ProfileGate if a different user signs in
         return ProfileGate(key: ValueKey(user.id), uid: user.id);

@@ -4,7 +4,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../utils/auth_errors.dart';
 import '../services/audit_log.dart';
 import '../services/supa.dart';
-import '../public/public_screening_screen.dart';
 import 'register_screen.dart';
 import 'reset_password_screen.dart';
 
@@ -48,7 +47,10 @@ class _LoginScreenState extends State<LoginScreen> {
       );
       // activity log (also records logins by pending/deactivated accounts)
       await AuditLog.write('log_masuk');
-      // no navigation needed: AuthGate (main.dart) switches to the app
+      // AuthGate (main.dart) has already put the user's menu (or account
+      // status screen) under this page in place of the landing page.
+      // Close the login page so only that is left.
+      if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
     } on AuthException catch (e) {
       _showMessage(authErrorMessage(e));
     } catch (e) {
@@ -74,6 +76,8 @@ class _LoginScreenState extends State<LoginScreen> {
     final colors = Theme.of(context).colorScheme;
 
     return Scaffold(
+      // back arrow to the landing page (this page is opened from there)
+      appBar: AppBar(),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -96,7 +100,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Diabetes Screening Support Application',
+                    'Diabetes Screening Support',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
@@ -173,38 +177,11 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 8),
 
-                  // public self-check: opens without logging in
-                  TextButton.icon(
-                    onPressed: _loading
-                        ? null
-                        : () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) =>
-                                    const PublicScreeningScreen(),
-                              ),
-                            );
-                          },
-                    icon: const Icon(Icons.health_and_safety_outlined),
-                    // BM first (the self-check's default language), EN below
-                    label: const Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('Saringan kendiri awam (tanpa akaun)',
-                            textAlign: TextAlign.center),
-                        Text('Public self-check (no account)',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                                fontSize: 13, fontWeight: FontWeight.w400)),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-
-                  // go to register
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  // go to register (Wrap: "Register" moves to the next line
+                  // when the text is large, instead of overflowing)
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       const Text("Don't have an account?"),
                       TextButton(
