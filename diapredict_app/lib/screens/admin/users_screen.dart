@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../services/supa.dart';
 
 import '../../theme/app_theme.dart';
 import '../../widgets/user_card.dart';
@@ -15,7 +15,7 @@ class UsersScreen extends StatefulWidget {
 class _UsersScreenState extends State<UsersScreen> {
   final _searchController = TextEditingController();
   String _search = '';
-  String _roleFilter = 'all'; // 'all', 'doctor' or 'nurse'
+  String _roleFilter = 'all'; // 'all', 'doktor' or 'jururawat'
 
   @override
   void dispose() {
@@ -25,13 +25,13 @@ class _UsersScreenState extends State<UsersScreen> {
 
   // true if the user matches the role filter and the search text
   bool _matches(Map<String, dynamic> data) {
-    if (data['role'] == 'admin') return false;
-    if (_roleFilter != 'all' && data['role'] != _roleFilter) return false;
+    if (data['peranan'] == 'pentadbir') return false;
+    if (_roleFilter != 'all' && data['peranan'] != _roleFilter) return false;
 
     if (_search.isEmpty) return true;
-    final name = (data['name'] ?? '').toString().toLowerCase();
-    final email = (data['email'] ?? '').toString().toLowerCase();
-    final regNo = (data['registrationNo'] ?? '').toString().toLowerCase();
+    final name = (data['nama'] ?? '').toString().toLowerCase();
+    final email = (data['emel'] ?? '').toString().toLowerCase();
+    final regNo = (data['no_pendaftaran'] ?? '').toString().toLowerCase();
     return name.contains(_search) ||
         email.contains(_search) ||
         regNo.contains(_search);
@@ -82,19 +82,18 @@ class _UsersScreenState extends State<UsersScreen> {
               children: [
                 _roleChip('all', 'All'),
                 const SizedBox(width: 8),
-                _roleChip('doctor', 'Doctors'),
+                _roleChip('doktor', 'Doctors'),
                 const SizedBox(width: 8),
-                _roleChip('nurse', 'Nurses'),
+                _roleChip('jururawat', 'Nurses'),
               ],
             ),
           ),
           const SizedBox(height: 8),
 
-          // list of users
+          // list of pengguna
           Expanded(
-            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream:
-                  FirebaseFirestore.instance.collection('users').snapshots(),
+            child: StreamBuilder<List<Map<String, dynamic>>>(
+              stream: sb.from('pengguna').stream(primaryKey: ['id_pengguna']),
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
                   return const Center(child: Text('Unable to load users.'));
@@ -103,16 +102,14 @@ class _UsersScreenState extends State<UsersScreen> {
                   return const Center(child: CircularProgressIndicator());
                 }
 
-                final docs = snapshot.data!.docs
-                    .where((doc) => _matches(doc.data()))
-                    .toList();
+                final docs =
+                    snapshot.data!.where((row) => _matches(row)).toList();
 
                 // sort by name
-                docs.sort((a, b) => (a.data()['name'] ?? '')
+                docs.sort((a, b) => (a['nama'] ?? '')
                     .toString()
                     .toLowerCase()
-                    .compareTo(
-                        (b.data()['name'] ?? '').toString().toLowerCase()));
+                    .compareTo((b['nama'] ?? '').toString().toLowerCase()));
 
                 if (docs.isEmpty) {
                   return const Center(
@@ -128,13 +125,13 @@ class _UsersScreenState extends State<UsersScreen> {
                   itemCount: docs.length,
                   itemBuilder: (context, i) {
                     return UserCard(
-                      data: docs[i].data(),
+                      data: docs[i],
                       onTap: () {
                         Navigator.push(
                           context,
                           MaterialPageRoute(
                             builder: (context) =>
-                                UserDetailScreen(uid: docs[i].id),
+                                UserDetailScreen(uid: docs[i]['id_pengguna'] as String),
                           ),
                         );
                       },

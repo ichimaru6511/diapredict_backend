@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../services/supa.dart';
 
 import '../../services/notification_center.dart';
 import '../../theme/app_theme.dart';
@@ -18,8 +18,8 @@ class NotificationsScreen extends StatelessWidget {
       context,
       MaterialPageRoute(
         builder: (context) => AssessmentDetailScreen(
-          patientId: data['patientId'],
-          assessmentId: data['assessmentId'],
+          patientId: data['id_pesakit'],
+          assessmentId: data['id_penilaian'],
           role: role,
         ),
       ),
@@ -40,10 +40,10 @@ class NotificationsScreen extends StatelessWidget {
                   : () async {
                       try {
                         await NotificationCenter.markAllRead();
-                      } on FirebaseException catch (e) {
+                      } catch (e) {
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Could not update (${e.code}).')),
+                            SnackBar(content: Text('Could not update (${errorText(e)}).')),
                           );
                         }
                       }
@@ -53,8 +53,7 @@ class NotificationsScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: ValueListenableBuilder<
-          List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+      body: ValueListenableBuilder<List<Map<String, dynamic>>>(
         valueListenable: NotificationCenter.items,
         builder: (context, docs, _) {
           if (docs.isEmpty) {
@@ -77,19 +76,20 @@ class NotificationsScreen extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             itemCount: docs.length,
             itemBuilder: (context, i) {
-              final data = docs[i].data();
+              final data = docs[i];
               final read = NotificationCenter.isRead(data);
-              final flagged = data['type'] == 'flagged';
+              final flagged = data['jenis'] == 'ditanda' || data['jenis'] == 'dirujuk';
 
               return Card(
                 margin: const EdgeInsets.only(bottom: 12),
-                // unread notifications are highlighted
+                // unread notifikasi are highlighted
                 color: read
                     ? AppColors.surface
                     : AppColors.primary.withValues(alpha: 0.18),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(20),
-                  onTap: () => _open(context, docs[i].id, data),
+                  onTap: () =>
+                      _open(context, NotificationCenter.idOf(data), data),
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Row(
@@ -115,17 +115,17 @@ class NotificationsScreen extends StatelessWidget {
                                     fontWeight: FontWeight.w600),
                               ),
                               const SizedBox(height: 4),
-                              Text((data['message'] ?? '').toString()),
+                              Text((data['mesej'] ?? '').toString()),
                               // what has happened to the assessment since
                               _CurrentStatus(
-                                patientId: (data['patientId'] ?? '').toString(),
+                                patientId: (data['id_pesakit'] ?? '').toString(),
                                 assessmentId:
-                                    (data['assessmentId'] ?? '').toString(),
-                                type: (data['type'] ?? '').toString(),
+                                    (data['id_penilaian'] ?? '').toString(),
+                                type: (data['jenis'] ?? '').toString(),
                               ),
                               const SizedBox(height: 6),
                               Text(
-                                formatDateTime(data['createdAt']),
+                                formatDateTime(data['tarikh_dicipta']),
                                 style: const TextStyle(
                                     color: AppColors.textSecondary,
                                     fontSize: 12),
@@ -177,27 +177,22 @@ class _CurrentStatus extends StatelessWidget {
     if (patientId.isEmpty || assessmentId.isEmpty) {
       return const SizedBox.shrink();
     }
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('patients')
-          .doc(patientId)
-          .collection('assessments')
-          .doc(assessmentId)
-          .snapshots(),
+    return StreamBuilder<Map<String, dynamic>?>(
+      stream: liveViewRow('v_penilaian', penilaianTables, 'id_penilaian', assessmentId),
       builder: (context, snapshot) {
-        final a = snapshot.data?.data();
+        final a = snapshot.data;
         if (a == null) return const SizedBox.shrink();
 
         String text = '';
         Color color = AppColors.textSecondary;
 
-        if (a['enteredInError'] == true) {
+        if (a['ralat_kemasukan'] == true) {
           text = 'Entered in error - no action needed';
           color = AppColors.danger;
-        } else if (type == 'flagged' && a['reviewStatus'] == 'reviewed') {
-          text = 'Reviewed by ${a['reviewedByName'] ?? '-'}';
-          color = reviewStatusColor('reviewed');
-        } else if (type == 'flagged' && a['reviewStatus'] == 'none') {
+        } else if (type != 'disemak' && a['status_semakan'] == 'disemak') {
+          text = 'Reviewed by ${a['nama_penyemak'] ?? '-'}';
+          color = reviewStatusColor('disemak');
+        } else if (type != 'disemak' && a['status_semakan'] == 'tiada') {
           text = 'Flag removed';
         }
 

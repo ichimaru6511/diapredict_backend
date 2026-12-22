@@ -1,77 +1,37 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+
+import 'supa.dart';
 
 // Keeps the signed-in Doctor/Nurse's in-app notifications up to date.
-//   Doctor: notifications sent to all doctors (recipientRole == 'doctor'),
-//           e.g. "Nurse X flagged an assessment for review", and
-//           notifications sent to them only (recipientUid == their uid),
-//           e.g. "Nurse X referred an assessment to you"
-//   Nurse:  notifications sent to them (recipientUid == their uid),
-//           e.g. "Doctor Y reviewed the assessment you flagged"
-// Each notification stores the uids of users who have read it (readBy).
+// Every notification has one receiver (notifikasi.id_pengguna):
+//   Doctor: "Nurse X flagged an assessment for review" (sent to every doctor)
+//           "Nurse X referred an assessment to you"   (sent to one doctor)
+//   Nurse:  "Doctor Y reviewed the assessment you flagged"
+// Whether it has been read is kept in notifikasi.dibaca.
+// The list is read from the view v_notifikasi (adds the patient's id).
 class NotificationCenter {
-  static final ValueNotifier<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
-      items = ValueNotifier([]);
+  static final ValueNotifier<List<Map<String, dynamic>>> items =
+      ValueNotifier([]);
   static final ValueNotifier<int> unread = ValueNotifier(0);
 
-  static StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _mySub;
-  static StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _roleSub;
-  static List<QueryDocumentSnapshot<Map<String, dynamic>>> _myDocs = [];
-  static List<QueryDocumentSnapshot<Map<String, dynamic>>> _roleDocs = [];
-  static String _uid = '';
+  static StreamSubscription<List<Map<String, dynamic>>>? _sub;
+  static List<Map<String, dynamic>> _rows = [];
+  static Set<String> _readNow = {}; // marked read in this session (shown at once)
+  static final Set<String> _seenIds = {};
 
-  static CollectionReference<Map<String, dynamic>> get _collection =>
-      FirebaseFirestore.instance.collection('notifications');
+  static String idOf(Map<String, dynamic> row) =>
+      (row['id_notifikasi'] ?? '').toString();
 
-  static bool isRead(Map<String, dynamic> data) {
-    final readBy = List<String>.from(data['readBy'] ?? []);
-    return readBy.contains(_uid);
-  }
+  static bool isRead(Map<String, dynamic> row) =>
+      row['dibaca'] == true || _readNow.contains(idOf(row));
 
-  // joins both lists, newest first, and updates the unread count
+  // newest first, and updates the unread count
   static void _publish() {
-    final docs = [..._myDocs, ..._roleDocs];
-    docs.sort((a, b) {
-      final ta = a.data()['createdAt'];
-      final tb = b.data()['createdAt'];
-      if (ta is! Timestamp || tb is! Timestamp) return 0;
-      return tb.compareTo(ta);
-    });
-    items.value = docs;
-    unread.value = docs.where((d) => !isRead(d.data())).length;
-  }
-
-  // listens to one query; onNew is called for notifications that arrive
-  // while the app is open (used to show a pop-up banner)
-  static StreamSubscription<QuerySnapshot<Map<String, dynamic>>> _listen(
-    Query<Map<String, dynamic>> query,
-    void Function(List<QueryDocumentSnapshot<Map<String, dynamic>>>) save,
-    void Function(String id, Map<String, dynamic> data) onNew,
-  ) {
-    bool firstLoad = true;
-    return query.snapshots().listen(
-      (snapshot) {
-        save(snapshot.docs.toList());
-        _publish();
-
-        // pop-up only for new notifications after the first load
-        if (!firstLoad) {
-          for (final change in snapshot.docChanges) {
-            final data = change.doc.data();
-            if (change.type == DocumentChangeType.added &&
-                data != null &&
-                data['createdBy'] != _uid &&
-                !isRead(data)) {
-              onNew(change.doc.id, data);
-            }
-          }
-        }
-        firstLoad = false;
-      },
-      onError: (e) => debugPrint('Notifications error: $e'),
-    );
+    final rows = [..._rows]..sort(newestFirst);
+    items.value = rows;
+    unread.value = rows.where((r) => !isRead(r)).length;
   }
 
   static void start({
@@ -80,51 +40,44 @@ class NotificationCenter {
     required void Function(String id, Map<String, dynamic> data) onNew,
   }) {
     stop();
-    _uid = uid;
-
-    // everyone: notifications sent to me
-    _mySub = _listen(
-      _collection.where('recipientUid', isEqualTo: uid),
-      (docs) => _myDocs = docs,
-      onNew,
+    bool firstLoad = true;
+    _sub = liveView('v_notifikasi', ['notifikasi']).listen(
+      (rows) {
+        _rows = rows;
+        _publish();
+        for (final row in rows) {
+          final id = idOf(row);
+          final isNew = _seenIds.add(id);
+          // pop-up only for notifications that arrive while the app is open
+          if (!firstLoad && isNew && !isRead(row)) onNew(id, row);
+        }
+        firstLoad = false;
+      },
+      onError: (e) => debugPrint('Notifications error: $e'),
     );
-
-    // doctors also: notifications sent to all doctors
-    if (role == 'doctor') {
-      _roleSub = _listen(
-        _collection.where('recipientRole', isEqualTo: 'doctor'),
-        (docs) => _roleDocs = docs,
-        onNew,
-      );
-    }
   }
 
   static void stop() {
-    _mySub?.cancel();
-    _roleSub?.cancel();
-    _mySub = null;
-    _roleSub = null;
-    _myDocs = [];
-    _roleDocs = [];
+    _sub?.cancel();
+    _sub = null;
+    _rows = [];
+    _readNow = {};
+    _seenIds.clear();
     items.value = [];
     unread.value = 0;
   }
 
   static Future<void> markRead(String id) async {
-    await _collection.doc(id).update({
-      'readBy': FieldValue.arrayUnion([_uid]),
-    });
+    // show it as read straight away, then save it
+    _readNow = {..._readNow, id};
+    _publish();
+    await sb.rpc('tanda_notifikasi_dibaca', params: {'p_id': id});
   }
 
   static Future<void> markAllRead() async {
-    final batch = FirebaseFirestore.instance.batch();
-    for (final doc in items.value) {
-      if (!isRead(doc.data())) {
-        batch.update(doc.reference, {
-          'readBy': FieldValue.arrayUnion([_uid]),
-        });
-      }
+    final ids = items.value.where((r) => !isRead(r)).map(idOf).toList();
+    for (final id in ids) {
+      await markRead(id);
     }
-    await batch.commit();
   }
 }

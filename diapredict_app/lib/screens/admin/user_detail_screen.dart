@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../theme/app_theme.dart';
 import '../../utils/user_labels.dart';
 import '../../widgets/status_chip.dart';
+import '../../services/supa.dart';
 
 // Shows one Doctor/Nurse account and lets the Administrator
 // approve, reject, deactivate or reactivate it.
@@ -20,8 +19,8 @@ class UserDetailScreen extends StatefulWidget {
 class _UserDetailScreenState extends State<UserDetailScreen> {
   bool _busy = false;
 
-  late final DocumentReference<Map<String, dynamic>> _userRef =
-      FirebaseFirestore.instance.collection('users').doc(widget.uid);
+  late final Stream<Map<String, dynamic>?> _userStream =
+      watchRow('pengguna', 'id_pengguna', widget.uid);
 
   Future<bool> _confirm(String title, String message, String action) async {
     final result = await showDialog<bool>(
@@ -57,39 +56,25 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
     if (!ok) return;
 
     setState(() => _busy = true);
-    final adminUid = FirebaseAuth.instance.currentUser!.uid;
-
-    // only these fields may be changed by the admin (see Firestore rules)
-    final update = <String, dynamic>{
-      'status': newStatus,
-      'statusUpdatedBy': adminUid,
-      'statusUpdatedAt': FieldValue.serverTimestamp(),
-    };
-    if (newStatus == 'approved') {
-      update['approvedBy'] = adminUid;
-      update['approvedAt'] = FieldValue.serverTimestamp();
-    }
-
     try {
-      // a doctor who is no longer approved is also removed from the
-      // "on duty" list nurses use for referrals (both writes together)
-      final batch = FirebaseFirestore.instance.batch();
-      batch.update(_userRef, update);
-      if (newStatus != 'approved') {
-        batch.delete(FirebaseFirestore.instance
-            .collection('doctorDirectory')
-            .doc(widget.uid));
-      }
-      await batch.commit();
+      // one database function changes the status, records who did it,
+      // removes a doctor who is no longer approved from the "on duty" list
+      // and writes the activity log, e.g. 'account_approved' / 'Approve'
+      await sb.rpc('tetapkan_status_pengguna', params: {
+        'p_id_pengguna': widget.uid,
+        'p_status': newStatus,
+        'p_tindakan': action,
+      });
+
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(doneMessage)),
       );
       if (closeAfter) Navigator.pop(context);
-    } on FirebaseException catch (e) {
+    } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not update the account (${e.code}).')),
+        SnackBar(content: Text('Could not update the account (${errorText(e)}).')),
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -98,14 +83,14 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
 
   // buttons shown depend on the current status
   List<Widget> _actionButtons(String status, String name) {
-    if (status == 'pending') {
+    if (status == 'menunggu') {
       return [
         _bigButton(
           label: 'Approve',
           icon: Icons.check_circle_outline,
           filled: true,
           onPressed: () => _changeStatus(
-            newStatus: 'approved',
+            newStatus: 'diluluskan',
             title: 'Approve registration?',
             message: '$name will be able to access DiaPredict.',
             action: 'Approve',
@@ -120,7 +105,7 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
           filled: false,
           danger: true,
           onPressed: () => _changeStatus(
-            newStatus: 'rejected',
+            newStatus: 'ditolak',
             title: 'Reject registration?',
             message: '$name will not be able to access DiaPredict.',
             action: 'Reject',
@@ -130,7 +115,7 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
         ),
       ];
     }
-    if (status == 'approved') {
+    if (status == 'diluluskan') {
       return [
         _bigButton(
           label: 'Deactivate Account',
@@ -138,7 +123,7 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
           filled: false,
           danger: true,
           onPressed: () => _changeStatus(
-            newStatus: 'deactivated',
+            newStatus: 'dinyahaktif',
             title: 'Deactivate account?',
             message: '$name will no longer be able to access DiaPredict '
                 'until the account is reactivated.',
@@ -149,14 +134,14 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
         ),
       ];
     }
-    if (status == 'deactivated') {
+    if (status == 'dinyahaktif') {
       return [
         _bigButton(
           label: 'Reactivate Account',
           icon: Icons.restart_alt,
           filled: true,
           onPressed: () => _changeStatus(
-            newStatus: 'approved',
+            newStatus: 'diluluskan',
             title: 'Reactivate account?',
             message: '$name will be able to access DiaPredict again.',
             action: 'Reactivate',
@@ -166,14 +151,14 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
         ),
       ];
     }
-    if (status == 'rejected') {
+    if (status == 'ditolak') {
       return [
         _bigButton(
           label: 'Approve Registration',
           icon: Icons.check_circle_outline,
           filled: true,
           onPressed: () => _changeStatus(
-            newStatus: 'approved',
+            newStatus: 'diluluskan',
             title: 'Approve this registration?',
             message: 'This registration was rejected earlier. '
                 '$name will be able to access DiaPredict.',
@@ -249,24 +234,24 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Account Details')),
-      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-        stream: _userRef.snapshots(),
+      body: StreamBuilder<Map<String, dynamic>?>(
+        stream: _userStream,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return const Center(child: Text('Unable to load account.'));
           }
-          if (!snapshot.hasData) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
-          final data = snapshot.data!.data();
+          final data = snapshot.data;
           if (data == null) {
             return const Center(child: Text('Account not found.'));
           }
 
-          final name = (data['name'] ?? '-').toString();
-          final role = data['role'] as String?;
+          final name = (data['nama'] ?? '-').toString();
+          final role = data['peranan'] as String?;
           final status = (data['status'] ?? '').toString();
-          final workplace = (data['workplace'] ?? '').toString();
+          final workplace = (data['tempat_kerja'] ?? '').toString();
 
           return ListView(
             padding: const EdgeInsets.all(16),
@@ -281,7 +266,7 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
                         radius: 28,
                         backgroundColor: AppColors.surfaceLight,
                         child: Icon(
-                          role == 'doctor'
+                          role == 'doktor'
                               ? Icons.medical_services_outlined
                               : Icons.health_and_safety_outlined,
                           color: AppColors.primary,
@@ -321,27 +306,27 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
                           style: TextStyle(fontWeight: FontWeight.w600)),
                       const SizedBox(height: 8),
                       _infoRow(Icons.email_outlined, 'Email Address',
-                          (data['email'] ?? '-').toString()),
+                          (data['emel'] ?? '-').toString()),
                       _infoRow(Icons.badge_outlined, 'Professional Role',
                           roleLabel(role)),
                       _infoRow(Icons.verified_user_outlined,
                           registrationLabel(role),
-                          (data['registrationNo'] ?? '-').toString()),
+                          (data['no_pendaftaran'] ?? '-').toString()),
                       _infoRow(Icons.local_hospital_outlined,
                           'Workplace / Institution',
                           workplace.isEmpty ? 'Not provided' : workplace),
                       _infoRow(Icons.event_outlined, 'Registered On',
-                          formatDate(data['createdAt'])),
-                      if (data['statusUpdatedAt'] != null)
+                          formatDate(data['tarikh_dicipta'])),
+                      if (data['tarikh_status_dikemaskini'] != null)
                         _infoRow(Icons.update, 'Status Last Updated',
-                            formatDate(data['statusUpdatedAt'])),
+                            formatDate(data['tarikh_status_dikemaskini'])),
                     ],
                   ),
                 ),
               ),
               const SizedBox(height: 20),
 
-              if (status == 'pending')
+              if (status == 'menunggu')
                 const Padding(
                   padding: EdgeInsets.only(bottom: 12),
                   child: Text(

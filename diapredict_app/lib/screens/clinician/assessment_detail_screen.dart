@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../theme/app_theme.dart';
 import '../../utils/assessment_labels.dart';
 import '../../utils/duty.dart';
+import '../../services/supa.dart';
 import '../../widgets/label_chip.dart';
 
 // Shows a saved assessment. Inputs and prediction cannot be edited.
@@ -31,14 +31,8 @@ class AssessmentDetailScreen extends StatefulWidget {
 class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
   bool _busy = false;
 
-  late final DocumentReference<Map<String, dynamic>> _ref = FirebaseFirestore
-      .instance
-      .collection('patients')
-      .doc(widget.patientId)
-      .collection('assessments')
-      .doc(widget.assessmentId);
-
-  User get _me => FirebaseAuth.instance.currentUser!;
+  late final Stream<Map<String, dynamic>?> _stream =
+      liveViewRow('v_penilaian', penilaianTables, 'id_penilaian', widget.assessmentId);
 
   void _showMessage(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -115,95 +109,48 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
     return result == true;
   }
 
-  Future<void> _update(Map<String, dynamic> changes, String doneMessage) async {
+  // Runs one database function for an action. The function checks the
+  // user's role and the latest status, saves the change, sends any
+  // notification and writes the activity log, all together.
+  Future<void> _run(String function, Map<String, dynamic> params,
+      String doneMessage) async {
     setState(() => _busy = true);
     try {
-      await _ref.update(changes);
+      await sb.rpc(function, params: params);
       _showMessage(doneMessage);
-    } on FirebaseException catch (e) {
+    } catch (e) {
       _showMessage(_errorText(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  // writes the assessment change and a notification together
-  // (a batch: either both are saved or neither is)
-  Future<void> _updateWithNotification(Map<String, dynamic> changes,
-      Map<String, dynamic> notification, String doneMessage) async {
-    setState(() => _busy = true);
-    try {
-      final db = FirebaseFirestore.instance;
-      final batch = db.batch();
-      batch.update(_ref, changes);
-      batch.set(db.collection('notifications').doc(), notification);
-      await batch.commit();
-      _showMessage(doneMessage);
-    } on FirebaseException catch (e) {
-      _showMessage(_errorText(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
+  String _errorText(Object e) {
+    if (e is PostgrestException) {
+      if (e.message == 'Not allowed') {
+        return 'This action is no longer allowed. The assessment may have '
+            'been changed by another user.';
+      }
+      return e.message;
     }
+    return 'Could not update the assessment (${errorText(e)}).';
   }
 
-  String _errorText(FirebaseException e) {
-    if (e.code == 'permission-denied') {
-      return 'This action is no longer allowed. The assessment may have '
-          'been changed by another user.';
-    }
-    return 'Could not update the assessment (${e.code}).';
-  }
-
-  // reads the latest copy of the assessment from the server before an
-  // action, in case another user changed it while this screen was open.
-  // (the Firestore rules are the real protection; this check just gives
-  // a clearer message)
+  // reads the latest copy of the assessment before an action, in case
+  // another user changed it while this screen was open.
+  // (the database functions are the real protection; this check just
+  // gives a clearer message)
   Future<Map<String, dynamic>?> _latest() async {
     try {
-      final doc = await _ref.get(const GetOptions(source: Source.server));
-      return doc.data();
-    } on FirebaseException catch (e) {
-      _showMessage('Could not check the latest status (${e.code}).');
+      return await sb
+          .from('v_penilaian')
+          .select()
+          .eq('id_penilaian', widget.assessmentId)
+          .maybeSingle();
+    } catch (e) {
+      _showMessage('Could not check the latest status (${errorText(e)}).');
       return null;
     }
-  }
-
-  Future<String> _patientName() async {
-    try {
-      final doc = await FirebaseFirestore.instance
-          .collection('patients')
-          .doc(widget.patientId)
-          .get();
-      return (doc.data()?['name'] ?? 'a patient').toString();
-    } catch (_) {
-      return 'a patient';
-    }
-  }
-
-  // the notification document (fields must match the Firestore rules)
-  Map<String, dynamic> _notification({
-    required String type,
-    required String recipientRole,
-    required String recipientUid,
-    required String patientName,
-    required Map<String, dynamic> data,
-    required String message,
-  }) {
-    return {
-      'type': type,
-      'recipientRole': recipientRole, // 'doctor' = all doctors
-      'recipientUid': recipientUid, // one specific nurse
-      'patientId': widget.patientId,
-      'patientName': patientName,
-      'assessmentId': widget.assessmentId,
-      'probability': data['probability'],
-      'predictedClass': data['predictedClass'],
-      'message': message,
-      'createdBy': _me.uid,
-      'createdByName': _me.displayName ?? '',
-      'createdAt': FieldValue.serverTimestamp(),
-      'readBy': <String>[],
-    };
   }
 
   // ---------- nurse actions ----------
@@ -216,32 +163,29 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
       action: 'Save',
     );
     if (text == null) return;
-    // keep track of who last edited the shared notes
-    await _update({
-      'nurseNotes': text,
-      'nurseNotesUpdatedBy': _me.uid,
-      'nurseNotesUpdatedByName': _me.displayName ?? '',
-      'nurseNotesUpdatedAt': FieldValue.serverTimestamp(),
-    }, 'Notes saved.');
+    // the database keeps track of who last edited the shared notes
+    await _run('kemaskini_nota_jururawat',
+        {'p_id': widget.assessmentId, 'p_nota': text}, 'Notes saved.');
   }
 
   // Lets the nurse choose a doctor on duty today, or "Any doctor".
-  // Returns {'uid': ..., 'name': ...} (uid '' = any doctor), or null if cancelled.
+  // Returns {'id_pengguna': ..., 'nama': ...} (uid '' = any doctor), or null if cancelled.
   Future<Map<String, String>?> _pickDoctor() async {
     List<Map<String, String>> doctors = [];
     try {
-      final snapshot = await doctorDirectory
-          .where('dutyDate', isEqualTo: todayKey())
-          .get();
-      for (final doc in snapshot.docs) {
+      final rows = await sb
+          .from(doctorsView)
+          .select()
+          .eq('tarikh_bertugas', todayKey());
+      for (final row in rows) {
         doctors.add({
-          'uid': doc.id,
-          'name': (doc.data()['name'] ?? 'Doctor').toString(),
+          'id_pengguna': (row['id_pengguna'] ?? '').toString(),
+          'nama': (row['nama'] ?? 'Doctor').toString(),
         });
       }
-      doctors.sort((a, b) => a['name']!.compareTo(b['name']!));
-    } on FirebaseException catch (e) {
-      debugPrint('Could not load doctors on duty: ${e.code}');
+      doctors.sort((a, b) => a['nama']!.compareTo(b['nama']!));
+    } catch (e) {
+      debugPrint('Could not load doctors on duty: $e');
     }
     if (!mounted) return null;
 
@@ -280,10 +224,10 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
                   ),
                 for (final d in doctors)
                   RadioListTile<String>(
-                    value: d['uid']!,
+                    value: d['id_pengguna']!,
                     groupValue: selected,
                     onChanged: (v) => setDialogState(() => selected = v!),
-                    title: Text(d['name']!),
+                    title: Text(d['nama']!),
                     subtitle: const Text('On duty today'),
                     contentPadding: EdgeInsets.zero,
                   ),
@@ -307,9 +251,9 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
 
     String name = '';
     for (final d in doctors) {
-      if (d['uid'] == selected) name = d['name']!;
+      if (d['id_pengguna'] == selected) name = d['nama']!;
     }
-    return {'uid': selected, 'name': name};
+    return {'id_pengguna': selected, 'nama': name};
   }
 
   Future<void> _flag(Map<String, dynamic> data) async {
@@ -318,45 +262,26 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
 
     final latest = await _latest();
     if (latest == null) return;
-    if (latest['enteredInError'] == true) {
+    if (latest['ralat_kemasukan'] == true) {
       _showMessage('This assessment was marked as entered in error.');
       return;
     }
-    if ((latest['reviewStatus'] ?? 'none') != 'none') {
+    if ((latest['status_semakan'] ?? 'tiada') != 'tiada') {
       _showMessage('This assessment has already been flagged.');
       return;
     }
 
-    final patientName = await _patientName();
-    final probability =
-        ((data['probability'] as num?) ?? 0).toDouble().toStringAsFixed(1);
-    final nurseName = _me.displayName ?? 'A nurse';
-    final referred = doctor['uid']!.isNotEmpty;
+    final referred = doctor['id_pengguna']!.isNotEmpty;
 
     // flag the assessment and notify the chosen doctor (or all doctors)
-    await _updateWithNotification(
+    await _run(
+      'tanda_penilaian',
       {
-        'reviewStatus': 'pending_review',
-        'flaggedBy': _me.uid,
-        'flaggedByName': _me.displayName ?? '',
-        'flaggedAt': FieldValue.serverTimestamp(),
-        'referredTo': doctor['uid'], // '' = any doctor
-        'referredToName': doctor['name'],
+        'p_id': widget.assessmentId,
+        'p_doktor': referred ? doctor['id_pengguna'] : null,
       },
-      _notification(
-        type: 'flagged',
-        recipientRole: referred ? '' : 'doctor',
-        recipientUid: referred ? doctor['uid']! : '',
-        patientName: patientName,
-        data: data,
-        message: referred
-            ? '$nurseName referred the assessment for $patientName '
-                '($probability% - ${data['predictedClass']}) to you for review.'
-            : '$nurseName flagged the assessment for $patientName '
-                '($probability% - ${data['predictedClass']}) for doctor review.',
-      ),
       referred
-          ? 'Assessment referred to ${doctor['name']}.'
+          ? 'Assessment referred to ${doctor['nama']}.'
           : 'Assessment flagged for doctor review.',
     );
   }
@@ -371,20 +296,13 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
 
     final latest = await _latest();
     if (latest == null) return;
-    if (latest['reviewStatus'] != 'pending_review') {
+    if (latest['status_semakan'] != 'menunggu_semakan') {
       _showMessage('The flag can no longer be removed because the '
           'assessment has already been reviewed.');
       return;
     }
 
-    await _update({
-      'reviewStatus': 'none',
-      'flaggedBy': FieldValue.delete(),
-      'flaggedByName': FieldValue.delete(),
-      'flaggedAt': FieldValue.delete(),
-      'referredTo': FieldValue.delete(),
-      'referredToName': FieldValue.delete(),
-    }, 'Flag removed.');
+    await _run('buang_tanda', {'p_id': widget.assessmentId}, 'Flag removed.');
   }
 
   // ---------- doctor actions ----------
@@ -407,48 +325,26 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
     // the case may have changed while the dialog was open
     final latest = await _latest();
     if (latest == null) return;
-    if (latest['enteredInError'] == true) {
+    if (latest['ralat_kemasukan'] == true) {
       _showMessage('This assessment was marked as entered in error, '
           'so no review is needed.');
       return;
     }
-    if (latest['reviewStatus'] == 'reviewed') {
+    if (latest['status_semakan'] == 'disemak') {
       _showMessage('This assessment has already been reviewed by '
-          '${latest['reviewedByName'] ?? 'another doctor'}.');
+          '${latest['nama_penyemak'] ?? 'another doctor'}.');
       return;
     }
-    if (latest['reviewStatus'] != 'pending_review') {
+    if (latest['status_semakan'] != 'menunggu_semakan') {
       _showMessage('The nurse removed the flag, so this assessment no '
           'longer needs review.');
       return;
     }
 
-    final changes = {
-      'reviewStatus': 'reviewed',
-      'doctorNotes': notes,
-      'reviewedBy': _me.uid,
-      'reviewedByName': _me.displayName ?? '',
-      'reviewedAt': FieldValue.serverTimestamp(),
-    };
-
-    // notify the nurse who flagged the assessment
-    final flaggedBy = (data['flaggedBy'] ?? '').toString();
-    if (flaggedBy.isEmpty) {
-      await _update(changes, 'Assessment marked as reviewed.');
-      return;
-    }
-    final patientName = await _patientName();
-    await _updateWithNotification(
-      changes,
-      _notification(
-        type: 'reviewed',
-        recipientRole: '',
-        recipientUid: flaggedBy,
-        patientName: patientName,
-        data: data,
-        message: '${_me.displayName ?? 'A doctor'} reviewed the assessment '
-            'for $patientName that you flagged.',
-      ),
+    // marks it reviewed and notifies the nurse who flagged it
+    await _run(
+      'semak_penilaian',
+      {'p_id': widget.assessmentId, 'p_nota': notes},
       'Assessment marked as reviewed.',
     );
   }
@@ -465,7 +361,9 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
       _showMessage('Review notes cannot be empty.');
       return;
     }
-    await _update({'doctorNotes': notes}, 'Review notes updated.');
+    await _run('kemaskini_nota_semakan',
+        {'p_id': widget.assessmentId, 'p_nota': notes},
+        'Review notes updated.');
   }
 
   // ---------- creator action ----------
@@ -484,11 +382,11 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
       _showMessage('Please give a reason.');
       return;
     }
-    await _update({
-      'enteredInError': true,
-      'errorReason': reason,
-      'errorMarkedAt': FieldValue.serverTimestamp(),
-    }, 'Assessment marked as entered in error.');
+    await _run(
+      'tanda_ralat_kemasukan',
+      {'p_id': widget.assessmentId, 'p_sebab': reason},
+      'Assessment marked as entered in error.',
+    );
   }
 
   // ---------- layout helpers ----------
@@ -568,42 +466,39 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final myUid = _me.uid;
-    final isNurse = widget.role == 'nurse';
-    final isDoctor = widget.role == 'doctor';
+    final isNurse = widget.role == 'jururawat';
+    final isDoctor = widget.role == 'doktor';
 
     return Scaffold(
       appBar: AppBar(title: const Text('Assessment Details')),
-      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-        stream: _ref.snapshots(),
+      body: StreamBuilder<Map<String, dynamic>?>(
+        stream: _stream,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return const Center(child: Text('Unable to load assessment.'));
           }
-          if (!snapshot.hasData) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
-          final data = snapshot.data!.data();
+          final data = snapshot.data;
           if (data == null) {
             return const Center(child: Text('Assessment not found.'));
           }
 
-          final inputs = Map<String, dynamic>.from(data['inputs'] ?? {});
-          final probability = (data['probability'] as num?)?.toDouble() ?? 0;
-          final predictedClass = (data['predictedClass'] ?? '-').toString();
-          final threshold = (data['threshold'] as num?)?.toDouble() ?? 0.5;
-          final warnings = List<String>.from(data['warnings'] ?? []);
-          final inError = data['enteredInError'] == true;
-          final reviewStatus = (data['reviewStatus'] ?? 'none').toString();
-          final nurseNotes = (data['nurseNotes'] ?? '').toString();
-          final doctorNotes = (data['doctorNotes'] ?? '').toString();
-          // notes typed when saving belong to the creator
-          final notesBy = (data['nurseNotesUpdatedByName'] ??
-                  data['createdByName'] ??
-                  '-')
-              .toString();
-          final notesAt = data['nurseNotesUpdatedAt'] ?? data['createdAt'];
-          final isCreator = data['createdBy'] == myUid;
+          final inputs = Map<String, dynamic>.from(data['data_input'] ?? {});
+          final probability = (data['kebarangkalian'] as num?)?.toDouble() ?? 0;
+          final predictedClass = (data['kelas_ramalan'] ?? '-').toString();
+          final threshold = (data['nilai_ambang'] as num?)?.toDouble() ?? 0.5;
+          final warnings = List<String>.from(data['amaran'] ?? []);
+          final inError = data['ralat_kemasukan'] == true;
+          final reviewStatus = (data['status_semakan'] ?? 'tiada').toString();
+          final nurseNotes = (data['nota_jururawat'] ?? '').toString();
+          final doctorNotes = (data['nota_doktor'] ?? '').toString();
+          // nurse notes are first written by the creator (later edits are
+          // recorded in the activity log)
+          final notesBy = (data['nama_pencipta'] ?? '-').toString();
+          final notesAt = data['tarikh_dicipta'];
+          final isCreator = data['dicipta_oleh'] == myUid;
           final color = predictionColor(predictedClass);
 
           return ListView(
@@ -631,10 +526,7 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        Text('Reason: ${data['errorReason'] ?? '-'}'),
-                        Text('Marked on ${formatDateTime(data['errorMarkedAt'])}',
-                            style: const TextStyle(
-                                color: AppColors.textSecondary, fontSize: 12)),
+                        Text('Reason: ${data['sebab_ralat'] ?? '-'}'),
                       ],
                     ),
                   ),
@@ -658,9 +550,9 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Model: ${data['modelVersion'] ?? '-'} • threshold '
-                  '${(threshold * 100).toStringAsFixed(0)}%. '
-                  'Model prediction, not a confirmed diagnosis.',
+                  'Model prediction (threshold '
+                  '${(threshold * 100).toStringAsFixed(0)}%), '
+                  'not a confirmed diagnosis.',
                   style: const TextStyle(
                       color: AppColors.textSecondary, fontSize: 12),
                 ),
@@ -680,8 +572,8 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
               // who and when
               _section('Assessment Information', [
                 _row('Assessed by',
-                    '${data['createdByName'] ?? '-'} (${data['createdByRole'] ?? '-'})'),
-                _row('Date', formatDateTime(data['createdAt'])),
+                    '${data['nama_pencipta'] ?? '-'} (${data['peranan_pencipta'] ?? '-'})'),
+                _row('Date', formatDateTime(data['tarikh_dicipta'])),
               ]),
 
               // nurse notes
@@ -695,7 +587,7 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
-                      'Last updated by $notesBy • ${formatDateTime(notesAt)}',
+                      'Assessment by $notesBy • ${formatDateTime(notesAt)}',
                       style: const TextStyle(
                           color: AppColors.textSecondary, fontSize: 12),
                     ),
@@ -724,20 +616,20 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
                     ),
                   ],
                 ),
-                if (reviewStatus != 'none') ...[
+                if (reviewStatus != 'tiada') ...[
                   const SizedBox(height: 8),
-                  _row('Flagged by', (data['flaggedByName'] ?? '-').toString()),
-                  _row('Flagged on', formatDateTime(data['flaggedAt'])),
+                  _row('Flagged by', (data['nama_penanda'] ?? '-').toString()),
+                  _row('Flagged on', formatDateTime(data['tarikh_ditanda'])),
                   _row(
                       'Referred to',
-                      (data['referredToName'] ?? '').toString().isEmpty
+                      (data['nama_doktor_dirujuk'] ?? '').toString().isEmpty
                           ? 'Any doctor'
-                          : data['referredToName'].toString()),
+                          : data['nama_doktor_dirujuk'].toString()),
                 ],
-                if (reviewStatus == 'reviewed') ...[
+                if (reviewStatus == 'disemak') ...[
                   _row('Reviewed by',
-                      (data['reviewedByName'] ?? '-').toString()),
-                  _row('Reviewed on', formatDateTime(data['reviewedAt'])),
+                      (data['nama_penyemak'] ?? '-').toString()),
+                  _row('Reviewed on', formatDateTime(data['tarikh_disemak'])),
                   const SizedBox(height: 8),
                   const Text('Review notes',
                       style: TextStyle(color: AppColors.textSecondary)),
@@ -746,15 +638,15 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
                 ],
 
                 // nurse: flag / remove flag
-                if (isNurse && !inError && reviewStatus == 'none')
+                if (isNurse && !inError && reviewStatus == 'tiada')
                   _fullButton(
                     label: 'Flag for Doctor Review',
                     icon: Icons.flag_outlined,
                     onPressed: () => _flag(data),
                   ),
                 if (isNurse &&
-                    reviewStatus == 'pending_review' &&
-                    data['flaggedBy'] == myUid)
+                    reviewStatus == 'menunggu_semakan' &&
+                    data['ditanda_oleh'] == myUid)
                   _fullButton(
                     label: 'Remove Flag',
                     icon: Icons.outlined_flag,
@@ -763,15 +655,15 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
                   ),
 
                 // doctor: review
-                if (isDoctor && reviewStatus == 'pending_review' && !inError)
+                if (isDoctor && reviewStatus == 'menunggu_semakan' && !inError)
                   _fullButton(
                     label: 'Review & Mark as Reviewed',
                     icon: Icons.task_alt,
                     onPressed: () => _review(data, doctorNotes),
                   ),
                 if (isDoctor &&
-                    reviewStatus == 'reviewed' &&
-                    data['reviewedBy'] == myUid)
+                    reviewStatus == 'disemak' &&
+                    data['disemak_oleh'] == myUid)
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton.icon(
@@ -781,7 +673,7 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
                       label: const Text('Edit Review Notes'),
                     ),
                   ),
-                if (reviewStatus == 'pending_review' && inError)
+                if (reviewStatus == 'menunggu_semakan' && inError)
                   const Padding(
                     padding: EdgeInsets.only(top: 8),
                     child: Text(

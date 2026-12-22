@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../services/supa.dart';
 
 import '../../theme/app_theme.dart';
 import '../../utils/assessment_labels.dart';
@@ -8,8 +7,8 @@ import '../../widgets/label_chip.dart';
 import '../../widgets/notification_bell.dart';
 import 'assessment_detail_screen.dart';
 
-// Doctor only: assessments flagged by nurses (Pending) and those already
-// reviewed (Reviewed), across all patients.
+// Doctor only: penilaian flagged by nurses (Pending) and those already
+// reviewed (Reviewed), across all pesakit.
 class ReviewQueueScreen extends StatefulWidget {
   const ReviewQueueScreen({super.key});
 
@@ -18,8 +17,8 @@ class ReviewQueueScreen extends StatefulWidget {
 }
 
 class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
-  String _view = 'pending_review'; // or 'reviewed'
-  late Stream<QuerySnapshot<Map<String, dynamic>>> _stream;
+  String _view = 'menunggu_semakan'; // or 'disemak'
+  late Stream<List<Map<String, dynamic>>> _stream;
 
   @override
   void initState() {
@@ -27,12 +26,14 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     _listen();
   }
 
-  // collectionGroup = search the "assessments" subcollection of every patient
+  // penilaian of every patient with the chosen review status
   void _listen() {
-    _stream = FirebaseFirestore.instance
-        .collectionGroup('assessments')
-        .where('reviewStatus', isEqualTo: _view)
-        .snapshots();
+    // (the whole table is watched and filtered here, because a live filter
+    // on a changing column would miss rows that move out of the list)
+    final view = _view;
+    _stream = liveView('v_penilaian', penilaianTables)
+        .map((rows) =>
+            rows.where((r) => r['status_semakan'] == view).toList());
   }
 
   @override
@@ -40,7 +41,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Review Queue'),
-        actions: const [NotificationBell(role: 'doctor')],
+        actions: const [NotificationBell(role: 'doktor')],
       ),
       body: Column(
         children: [
@@ -51,12 +52,12 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
               child: SegmentedButton<String>(
                 segments: const [
                   ButtonSegment(
-                    value: 'pending_review',
+                    value: 'menunggu_semakan',
                     label: Text('Pending'),
                     icon: Icon(Icons.flag_outlined),
                   ),
                   ButtonSegment(
-                    value: 'reviewed',
+                    value: 'disemak',
                     label: Text('Reviewed'),
                     icon: Icon(Icons.task_alt),
                   ),
@@ -73,7 +74,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
             ),
           ),
           Expanded(
-            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            child: StreamBuilder<List<Map<String, dynamic>>>(
               stream: _stream,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
@@ -94,29 +95,28 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
                   return const Center(child: CircularProgressIndicator());
                 }
 
-                final docs = snapshot.data!.docs
-                    // assessments entered in error do not need review
+                final docs = snapshot.data!
+                    // penilaian entered in error do not need review
                     .where((d) =>
-                        _view == 'reviewed' ||
-                        d.data()['enteredInError'] != true)
+                        _view == 'disemak' || d['ralat_kemasukan'] != true)
                     .toList();
 
                 // pending: cases referred to me first, then oldest flag first
                 // reviewed: newest review first
-                final myUid = FirebaseAuth.instance.currentUser!.uid;
+                final me = myUid;
                 docs.sort((a, b) {
-                  if (_view == 'pending_review') {
-                    final aMine = a.data()['referredTo'] == myUid;
-                    final bMine = b.data()['referredTo'] == myUid;
+                  if (_view == 'menunggu_semakan') {
+                    final aMine = a['dirujuk_kepada'] == me;
+                    final bMine = b['dirujuk_kepada'] == me;
                     if (aMine && !bMine) return -1;
                     if (bMine && !aMine) return 1;
                   }
                   final field =
-                      _view == 'pending_review' ? 'flaggedAt' : 'reviewedAt';
-                  final ta = a.data()[field];
-                  final tb = b.data()[field];
-                  if (ta is! Timestamp || tb is! Timestamp) return 0;
-                  return _view == 'pending_review'
+                      _view == 'menunggu_semakan' ? 'tarikh_ditanda' : 'tarikh_disemak';
+                  final ta = toDateTime(a[field]);
+                  final tb = toDateTime(b[field]);
+                  if (ta == null || tb == null) return 0;
+                  return _view == 'menunggu_semakan'
                       ? ta.compareTo(tb)
                       : tb.compareTo(ta);
                 });
@@ -132,7 +132,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
                               size: 64, color: AppColors.textSecondary),
                           const SizedBox(height: 12),
                           Text(
-                            _view == 'pending_review'
+                            _view == 'menunggu_semakan'
                                 ? 'No assessments waiting for review'
                                 : 'No reviewed assessments yet',
                             style: const TextStyle(
@@ -149,7 +149,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                   itemCount: docs.length,
                   itemBuilder: (context, i) => _QueueTile(
-                    key: ValueKey(docs[i].id),
+                    key: ValueKey(docs[i]['id_penilaian']),
                     doc: docs[i],
                   ),
                 );
@@ -164,7 +164,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
 
 // One flagged/reviewed assessment, with the patient's name loaded separately
 class _QueueTile extends StatefulWidget {
-  final QueryDocumentSnapshot<Map<String, dynamic>> doc;
+  final Map<String, dynamic> doc;
 
   const _QueueTile({super.key, required this.doc});
 
@@ -173,30 +173,26 @@ class _QueueTile extends StatefulWidget {
 }
 
 class _QueueTileState extends State<_QueueTile> {
-  late final DocumentReference<Map<String, dynamic>> _patientRef;
-  late final Future<DocumentSnapshot<Map<String, dynamic>>> _patientFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    // assessments are stored in patients/{patientId}/assessments/{id}
-    _patientRef = widget.doc.reference.parent.parent!;
-    _patientFuture = _patientRef.get();
-  }
+  late final String _patientId = (widget.doc['id_pesakit'] ?? '').toString();
+  late final Future<Map<String, dynamic>?> _patientFuture = sb
+      .from('pesakit')
+      .select('nama, no_mrn')
+      .eq('id_pesakit', _patientId)
+      .maybeSingle();
 
   @override
   Widget build(BuildContext context) {
-    final data = widget.doc.data();
-    final probability = (data['probability'] as num?)?.toDouble() ?? 0;
-    final predictedClass = (data['predictedClass'] ?? '-').toString();
-    final reviewStatus = (data['reviewStatus'] ?? 'none').toString();
-    final nurseNotes = (data['nurseNotes'] ?? '').toString();
+    final data = widget.doc;
+    final probability = (data['kebarangkalian'] as num?)?.toDouble() ?? 0;
+    final predictedClass = (data['kelas_ramalan'] ?? '-').toString();
+    final reviewStatus = (data['status_semakan'] ?? 'tiada').toString();
+    final nurseNotes = (data['nota_jururawat'] ?? '').toString();
     final color = predictionColor(predictedClass);
-    final referredTo = (data['referredTo'] ?? '').toString();
-    final referredToName = (data['referredToName'] ?? '').toString();
+    final referredTo = (data['dirujuk_kepada'] ?? '').toString();
+    final referredToName = (data['nama_doktor_dirujuk'] ?? '').toString();
     final referredToMe =
         referredTo.isNotEmpty &&
-            referredTo == FirebaseAuth.instance.currentUser!.uid;
+            referredTo == myUid;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -207,9 +203,9 @@ class _QueueTileState extends State<_QueueTile> {
             context,
             MaterialPageRoute(
               builder: (context) => AssessmentDetailScreen(
-                patientId: _patientRef.id,
-                assessmentId: widget.doc.id,
-                role: 'doctor',
+                patientId: _patientId,
+                assessmentId: data['id_penilaian'] as String,
+                role: 'doktor',
               ),
             ),
           );
@@ -220,12 +216,12 @@ class _QueueTileState extends State<_QueueTile> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // patient name and MRN
-              FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              FutureBuilder<Map<String, dynamic>?>(
                 future: _patientFuture,
                 builder: (context, snap) {
-                  final p = snap.data?.data();
-                  final name = p == null ? 'Loading...' : '${p['name']}';
-                  final mrn = p == null ? '' : 'MRN: ${p['mrn']}';
+                  final p = snap.data;
+                  final name = p == null ? 'Loading...' : '${p['nama']}';
+                  final mrn = p == null ? '' : 'ID: ${p['no_mrn']}';
                   return Row(
                     children: [
                       const Icon(Icons.person_outline,
@@ -268,11 +264,11 @@ class _QueueTileState extends State<_QueueTile> {
 
               // who flagged / reviewed and when
               Text(
-                reviewStatus == 'reviewed'
-                    ? 'Reviewed by ${data['reviewedByName'] ?? '-'} • '
-                        '${formatDateTime(data['reviewedAt'])}'
-                    : 'Flagged by ${data['flaggedByName'] ?? '-'} • '
-                        '${formatDateTime(data['flaggedAt'])}',
+                reviewStatus == 'disemak'
+                    ? 'Reviewed by ${data['nama_penyemak'] ?? '-'} • '
+                        '${formatDateTime(data['tarikh_disemak'])}'
+                    : 'Flagged by ${data['nama_penanda'] ?? '-'} • '
+                        '${formatDateTime(data['tarikh_ditanda'])}',
                 style: const TextStyle(
                     color: AppColors.textSecondary, fontSize: 12),
               ),

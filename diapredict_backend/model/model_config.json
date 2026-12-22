@@ -1,0 +1,61 @@
+{
+  "model_version": "XGB-P7-12features-v2",
+  "model_file": "diabetes_xgb_p7.json",
+  "algorithm": "XGBoost (binary:logistic)",
+  "hyperparameters": {
+    "learning_rate": 0.05,
+    "max_depth": 2,
+    "n_estimators": 100,
+    "subsample": 1.0
+  },
+  "threshold": 0.5,
+  "patient_attributes": [
+    "FastingBloodSugar",
+    "HbA1c",
+    "FrequentUrination",
+    "Hypertension",
+    "ExcessiveThirst",
+    "UnexplainedWeightLoss"
+  ],
+  "model_features": [
+    "FastingBloodSugar",
+    "HbA1c",
+    "FrequentUrination",
+    "Hypertension",
+    "ExcessiveThirst",
+    "UnexplainedWeightLoss",
+    "FBS_high",
+    "HbA1c_high",
+    "Both_high",
+    "SymptomCount",
+    "PositiveCount",
+    "MarkerCount_x_PositiveCount"
+  ],
+  "n_patient_attributes": 6,
+  "n_derived_features": 6,
+  "n_model_features": 12,
+  "derived_feature_thresholds": {
+    "FastingBloodSugar": 126.0,
+    "HbA1c": 6.5
+  },
+  "training_data": "train_test_split(test_size=0.2, stratify=Diagnosis, random_state=42) -> 1,503 training records",
+  "held_out_test_results": {
+    "ROC_AUC": 0.955,
+    "Accuracy": 0.952,
+    "Precision": 0.94,
+    "Recall": 0.94,
+    "Specificity": 0.96,
+    "F1": 0.94,
+    "TP": 141,
+    "TN": 217,
+    "FP": 9,
+    "FN": 9,
+    "Brier": 0.044
+  },
+  "trained_with": {
+    "xgboost": "3.4.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.0.5",
+    "numpy": "2.5.3"
+  }
+}

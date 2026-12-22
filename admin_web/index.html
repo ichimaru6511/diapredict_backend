@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DiaPredict Activity Log</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+  /* DiaPredict "Hijau Kesihatan" theme (same as the mobile app) */
+  :root {
+    --bg: #F2F8F4; --surface: #FFFFFF; --light: #E3F1E8; --line: #DDE8E1; --field: #C7D8CD;
+    --primary: #2E7D4F; --primary-dark: #1F5C3A;
+    --green: #2A8C82;   /* patients group (teal) */
+    --amber: #B45309; --red: #C62828; --violet: #6D4AA8;
+    --text: #17301F; --muted: #4B6152;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: 'Inter', system-ui, sans-serif; }
+  button, input, select { font: inherit; }
+  .hidden { display: none !important; }
+
+  /* login */
+  #loginView { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+  .login-card { width: 100%; max-width: 400px; background: var(--surface); border-radius: 16px; padding: 36px 28px; text-align: center; box-shadow: 0 4px 16px rgba(23,48,31,.08); }
+  .login-card h1 { margin: 14px 0 4px; color: var(--primary); font-size: 28px; font-weight: 700; }
+  .login-card p { margin: 0 0 24px; color: var(--muted); font-size: 15px; }
+  .field { width: 100%; background: var(--surface); border: 1px solid var(--field); color: var(--text); border-radius: 12px; padding: 13px 14px; margin-bottom: 12px; outline: none; font-size: 15px; }
+  .field:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(46,125,79,.15); }
+  .btn { background: var(--primary); color: #fff; border: 0; border-radius: 12px; padding: 13px 18px; font-weight: 600; font-size: 15px; cursor: pointer; }
+  .btn:hover { background: var(--primary-dark); }
+  .btn:disabled { opacity: .6; cursor: default; }
+  .btn.ghost { background: var(--surface); border: 1px solid var(--field); color: var(--text); }
+  .btn.ghost:hover { background: var(--light); }
+  .btn.full { width: 100%; }
+  .error { color: var(--red); min-height: 20px; margin-top: 10px; font-size: 14px; font-weight: 500; }
+  .logo { width: 64px; height: 64px; border-radius: 16px; background: var(--light); display: grid; place-items: center; margin: 0 auto; }
+
+  /* main */
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; z-index: 2; }
+  header h1 { margin: 0; font-size: 20px; font-weight: 700; }
+  header h1 span { color: var(--primary); }
+  .who { color: var(--muted); font-size: 14px; font-weight: 500; display: flex; align-items: center; gap: 12px; }
+  main { padding: 24px 24px 40px; max-width: 1280px; margin: 0 auto; }
+
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+  .stat .label { color: var(--muted); font-size: 13.5px; font-weight: 500; }
+  .stat .value { font-size: 28px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+
+  .filters { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr auto; gap: 10px; margin-bottom: 14px; align-items: end; }
+  .filters .field { margin: 0; }
+  .filters label { display: block; font-size: 13px; font-weight: 500; color: var(--muted); margin: 0 0 6px 2px; }
+
+  .table-wrap { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+  th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12.5px; text-transform: uppercase; letter-spacing: .04em; padding: 12px 16px; border-bottom: 1px solid var(--line); white-space: nowrap; position: sticky; top: 0; background: #F8FBF9; }
+  td { padding: 12px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr:hover td { background: #F8FBF9; }
+  td.time { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .name { font-weight: 600; }
+  .role { display: inline-block; margin-top: 4px; font-size: 12px; font-weight: 500; padding: 1px 8px; border-radius: 999px; background: var(--light); color: var(--muted); text-transform: capitalize; }
+  .action { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; white-space: nowrap; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .details { color: var(--muted); }
+  .empty { text-align: center; color: var(--muted); padding: 40px 16px; }
+  .footer-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 14px; color: var(--muted); font-size: 14px; flex-wrap: wrap; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+
+  @media (max-width: 900px) {
+    .filters { grid-template-columns: 1fr 1fr; }
+    header, main { padding-left: 16px; padding-right: 16px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ===== Login ===== -->
+<section id="loginView">
+  <form class="login-card" id="loginForm">
+    <div class="logo">
+      <svg width="34" height="34" viewBox="0 0 24 24" fill="none"><path d="M12 2.5c3.2 4.1 6 7.6 6 11a6 6 0 1 1-12 0c0-3.4 2.8-6.9 6-11Z" fill="#C62828"/><path d="M9.5 14.5a2.5 2.5 0 0 0 2.5 2.5" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </div>
+    <h1>DiaPredict</h1>
+    <p>Administrator activity log</p>
+    <input class="field" id="email" type="email" placeholder="Admin email" autocomplete="username" required>
+    <input class="field" id="password" type="password" placeholder="Password" autocomplete="current-password" required>
+    <button class="btn full" id="loginBtn" type="submit">Login</button>
+    <div class="error" id="loginError"></div>
+  </form>
+</section>
+
+<!-- ===== Activity log ===== -->
+<section id="logView" class="hidden">
+  <header>
+    <h1>Dia<span>Predict</span> · Activity Log</h1>
+    <div class="who"><span id="adminName"></span><button class="btn ghost" id="logoutBtn">Logout</button></div>
+  </header>
+  <main>
+    <div class="stats">
+      <div class="stat"><div class="label">Logins today</div><div class="value" id="statLogins">0</div></div>
+      <div class="stat"><div class="label">Active users today</div><div class="value" id="statUsers">0</div></div>
+      <div class="stat"><div class="label">Actions today</div><div class="value" id="statToday">0</div></div>
+      <div class="stat"><div class="label">Entries loaded</div><div class="value" id="statLoaded">0</div></div>
+    </div>
+
+    <div class="filters">
+      <div><label for="search">Search</label><input class="field" id="search" placeholder="User, patient ID, details…"></div>
+      <div><label for="category">Activity</label>
+        <select class="field" id="category">
+          <option value="">All activity</option>
+          <option value="access">Login / logout</option>
+          <option value="accounts">Accounts</option>
+          <option value="patients">Patients</option>
+          <option value="assessments">Assessments</option>
+        </select></div>
+      <div><label for="role">Role</label>
+        <select class="field" id="role">
+          <option value="">All roles</option>
+          <option value="jururawat">Nurse</option>
+          <option value="doktor">Doctor</option>
+          <option value="pentadbir">Admin</option>
+        </select></div>
+      <div><label for="from">From</label><input class="field" id="from" type="date"></div>
+      <div><label for="to">To</label><input class="field" id="to" type="date"></div>
+      <div><label>&nbsp;</label><button class="btn" id="exportBtn" type="button">Export CSV</button></div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date &amp; time</th><th>User</th><th>Activity</th><th>Target</th><th>Details</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty hidden" id="empty">No activity matches the filters.</div>
+    </div>
+
+    <div class="footer-row">
+      <div class="legend">
+        <span><i class="dot" style="background:var(--primary)"></i>Login / logout</span>
+        <span><i class="dot" style="background:var(--violet)"></i>Accounts</span>
+        <span><i class="dot" style="background:var(--green)"></i>Patients</span>
+        <span><i class="dot" style="background:var(--amber)"></i>Assessments</span>
+      </div>
+      <div><span id="shown">0</span> shown · <button class="btn ghost" id="moreBtn" type="button">Load older entries</button></div>
+    </div>
+  </main>
+</section>
+
+<script type="module">
+  import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
+
+  // ==========================================================
+  // Supabase project (same as the mobile app).
+  // The publishable key is safe in a web page: only an approved
+  // administrator can read the log_aktiviti table (Row Level Security);
+  // names come from the view v_log_aktiviti (log_aktiviti joined with pengguna).
+  // ==========================================================
+  const SUPABASE_URL = "https://niksjzlryawendtbhohr.supabase.co";
+  const SUPABASE_KEY = "sb_publishable__316Q352e6u2vkuOaCv-bQ_z3ZEnBbX";
+  const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  // readable names for each action, and which group it belongs to
+  const ACTIONS = {
+    log_masuk:                   ["Logged in", "access"],
+    log_keluar:                  ["Logged out", "access"],
+    daftar_akaun:                ["Registered an account", "access"],
+    profil_dikemaskini:          ["Updated own profile", "accounts"],
+    mula_bertugas:               ["Marked on duty", "accounts"],
+    tamat_bertugas:              ["Marked off duty", "accounts"],
+    akaun_diluluskan:            ["Approved account", "accounts"],
+    akaun_ditolak:               ["Rejected account", "accounts"],
+    akaun_dinyahaktif:           ["Deactivated account", "accounts"],
+    akaun_menunggu:              ["Set account to pending", "accounts"],
+    pesakit_didaftar:            ["Added patient", "patients"],
+    pesakit_dikemaskini:         ["Edited patient details", "patients"],
+    penilaian_dicipta:           ["Saved new assessment", "assessments"],
+    nota_jururawat_dikemaskini:  ["Updated nurse notes", "assessments"],
+    penilaian_ditanda:           ["Flagged for doctor review", "assessments"],
+    tanda_dibuang:               ["Removed flag", "assessments"],
+    penilaian_disemak:           ["Reviewed assessment", "assessments"],
+    nota_semakan_dikemaskini:    ["Edited review notes", "assessments"],
+    penilaian_ralat_kemasukan:   ["Marked as entered in error", "assessments"],
+  };
+  // database role values (Malay) -> English label shown on this page
+  const ROLES = { jururawat: "Nurse", doktor: "Doctor", pentadbir: "Admin" };
+  const roleText = (r) => ROLES[r] || r || "-";
+  // role values inside labels/details, e.g. "Mira (jururawat)" -> "Mira (Nurse)"
+  const showText = (t) => String(t || "").replace(/\b(jururawat|doktor|pentadbir)\b/g, (m) => ROLES[m]);
+  const COLORS = { access: "var(--primary)", accounts: "var(--violet)", patients: "var(--green)", assessments: "var(--amber)" };
+
+  const $ = (id) => document.getElementById(id);
+  let pageSize = 300;
+  let channel = null;
+  let entries = [];
+  let justLoggedIn = false; // log only a real login, not a page refresh
+  let adminProfile = null;
+
+  // the admin's own web logins/logouts are logged too
+  async function writeLog(action) {
+    if (!adminProfile) return;
+    try {
+      const { error } = await sb.rpc("rekod_aktiviti", { p_tindakan: action, p_butiran: "Admin web page" });
+      if (error) console.error("log error", error);
+    } catch (err) { console.error("log error", err); }
+  }
+
+  // ---------- login ----------
+  $("loginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("loginError").textContent = "";
+    $("loginBtn").disabled = true;
+    justLoggedIn = true;
+    const { error } = await sb.auth.signInWithPassword({
+      email: $("email").value.trim().toLowerCase(),
+      password: $("password").value,
+    });
+    if (error) {
+      justLoggedIn = false;
+      $("loginError").textContent = /invalid login/i.test(error.message)
+        ? "Incorrect email or password."
+        : "Login failed (" + error.message + ")";
+    }
+    $("loginBtn").disabled = false;
+  });
+
+  $("logoutBtn").addEventListener("click", async () => {
+    await writeLog("log_keluar");
+    adminProfile = null;
+    await sb.auth.signOut();
+  });
+
+  // (work is done outside the callback, as recommended by Supabase)
+  sb.auth.onAuthStateChange((event, session) => {
+    setTimeout(() => handleSession(session), 0);
+  });
+
+  async function handleSession(session) {
+    stopListening();
+    const user = session?.user;
+    if (!user) { adminProfile = null; showLogin(); return; }
+
+    // only an approved administrator may use this page
+    const { data: profile, error: profileError } =
+      await sb.from("pengguna").select("*").eq("id_pengguna", user.id).maybeSingle();
+    if (profileError) {
+      // could not read the profile (e.g. no permission) - say why instead of a generic message
+      console.error("Profile check failed:", profileError);
+      await sb.auth.signOut();
+      $("loginError").textContent = "Could not check your account (" + profileError.message + ").";
+      return;
+    }
+    if (!profile || profile.peranan !== "pentadbir" || String(profile.status).trim().toLowerCase() !== "diluluskan") {
+      console.warn("Not an approved administrator:", profile && { peranan: profile.peranan, status: profile.status });
+      await sb.auth.signOut();
+      $("loginError").textContent = "This page is for the administrator only.";
+      return;
+    }
+    adminProfile = profile;
+    if (justLoggedIn) { justLoggedIn = false; writeLog("log_masuk"); }
+    $("adminName").textContent = profile.nama || user.email;
+    $("loginView").classList.add("hidden");
+    $("logView").classList.remove("hidden");
+    listen();
+  }
+
+  function showLogin() {
+    $("logView").classList.add("hidden");
+    $("loginView").classList.remove("hidden");
+  }
+
+  // ---------- load the newest entries (updates live) ----------
+  async function load() {
+    const { data, error } = await sb.from("v_log_aktiviti").select("*")
+      .order("tarikh_dicipta", { ascending: false }).limit(pageSize);
+    if (error) {
+      console.error(error);
+      $("rows").innerHTML = "";
+      $("empty").textContent = "Unable to load the activity log (" + error.message + ").";
+      $("empty").classList.remove("hidden");
+      return;
+    }
+    entries = data;
+    $("moreBtn").disabled = entries.length < pageSize;
+    render();
+  }
+
+  function listen() {
+    load();
+    // new entries appear straight away
+    channel = sb.channel("log_aktiviti_live")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "log_aktiviti" }, () => load())
+      .subscribe();
+  }
+
+  function stopListening() {
+    if (channel) { sb.removeChannel(channel); channel = null; }
+  }
+
+  $("moreBtn").addEventListener("click", () => { pageSize += 300; load(); });
+
+  // ---------- filtering ----------
+  for (const id of ["search", "category", "role", "from", "to"]) {
+    $(id).addEventListener("input", render);
+  }
+
+  function toDate(e) { return e.tarikh_dicipta ? new Date(e.tarikh_dicipta) : null; }
+
+  function label(e) {
+    const info = ACTIONS[e.tindakan];
+    if (e.tindakan === "akaun_diluluskan" && e.butiran === "Reactivate") return "Reactivated account";
+    return info ? info[0] : e.tindakan;
+  }
+  function group(e) { return (ACTIONS[e.tindakan] || [e.tindakan, "assessments"])[1]; }
+
+  function filtered() {
+    const text = $("search").value.trim().toLowerCase();
+    const cat = $("category").value;
+    const role = $("role").value;
+    const from = $("from").value ? new Date($("from").value + "T00:00:00") : null;
+    const to = $("to").value ? new Date($("to").value + "T23:59:59") : null;
+
+    return entries.filter((e) => {
+      const d = toDate(e);
+      if (cat && group(e) !== cat) return false;
+      if (role && e.peranan_pelaku !== role) return false;
+      if (from && (!d || d < from)) return false;
+      if (to && (!d || d > to)) return false;
+      if (text) {
+        const hay = [e.nama_pelaku, roleText(e.peranan_pelaku), label(e), showText(e.label_sasaran), showText(e.butiran)].join(" ").toLowerCase();
+        if (!hay.includes(text)) return false;
+      }
+      return true;
+    });
+  }
+
+  // ---------- table ----------
+  function esc(v) {
+    return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  function fmt(d) {
+    if (!d) return "-";
+    const p = (n) => String(n).padStart(2, "0");
+    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+
+  function render() {
+    const list = filtered();
+    $("rows").innerHTML = list.map((e) => `
+      <tr>
+        <td class="time">${fmt(toDate(e))}</td>
+        <td><div class="name">${esc(e.nama_pelaku || "-")}</div><span class="role">${esc(roleText(e.peranan_pelaku))}</span></td>
+        <td><span class="action"><i class="dot" style="background:${COLORS[group(e)]}"></i>${esc(label(e))}</span></td>
+        <td>${esc(showText(e.label_sasaran) || "-")}</td>
+        <td class="details">${esc(showText(e.butiran))}</td>
+      </tr>`).join("");
+    $("empty").textContent = "No activity matches the filters.";
+    $("empty").classList.toggle("hidden", list.length > 0);
+    $("shown").textContent = list.length;
+
+    // today's summary (from the loaded entries)
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    const today = entries.filter((e) => { const d = toDate(e); return d && d >= start; });
+    $("statLogins").textContent = today.filter((e) => e.tindakan === "log_masuk").length;
+    $("statUsers").textContent = new Set(today.map((e) => e.id_pelaku)).size;
+    $("statToday").textContent = today.length;
+    $("statLoaded").textContent = entries.length;
+  }
+
+  // ---------- export ----------
+  $("exportBtn").addEventListener("click", () => {
+    const rows = [["Date & time", "User", "Role", "Activity", "Target", "Details"]];
+    for (const e of filtered()) {
+      rows.push([fmt(toDate(e)), e.nama_pelaku || "", roleText(e.peranan_pelaku), label(e), showText(e.label_sasaran), showText(e.butiran)]);
+    }
+    const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\r\n");
+    const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `diapredict_activity_log_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+</script>
+</body>
+</html>

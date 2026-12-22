@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/notification_center.dart';
 import '../screens/clinician/notifications_screen.dart';
 
-// Bell icon for the app bar, with a red badge showing unread notifications
+// Bell icon for the app bar, with a red badge showing unread notifikasi
 class NotificationBell extends StatelessWidget {
   final String role;
 

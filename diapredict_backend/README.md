@@ -1,23 +1,32 @@
-# Diabetes Prediction Backend
+# Diabetes Prediction Backend (DiaPredict)
 
 Flask API for the FYP "Mobile Application for Predicting Diabetes Using Machine
-Learning Classification Techniques". Serves the selected Random Forest model.
+Learning Classification Techniques". Serves the selected **XGBoost (P7)** model,
+model version `XGB-P7-12features-v2`.
+
+The app sends 6 patient attributes. The backend builds 6 derived features from
+them (`features.py`), so the model receives 12 features. Threshold = 0.50.
+
+The dataset is synthetic (Kaggle, CC BY 4.0). Results are decision support only,
+not a clinical diagnosis, and the model has not been clinically validated.
 
 ## Files
-- app.py                  Flask API (/health, /predict)
-- diabetes_rf_model.pkl   Selected Random Forest model (copy from the notebook folder)
-- feature_order.pkl       Feature order expected by the model (copy from the notebook folder)
-- requirements.txt        Python packages (scikit-learn and NumPy pinned to the notebook versions)
-- test_api.py             Local test script (not needed on Render)
+- `app.py`                       Flask API (`/health`, `/predict`)
+- `features.py`                  Builds the 12 model features from the 6 attributes
+- `model/diabetes_xgb_p7.json`   Saved XGBoost model
+- `model/model_config.json`      Model version, threshold, feature order, test results
+- `requirements.txt`             Python packages
+- `train_final_model.py`         Re-creates the saved model from the training data
+- `verify_model.py`              Checks the saved model and feature order
+- `test_api.py`                  Test script (local or Render)
 
 ## Run locally
     pip install -r requirements.txt
     python app.py
-Then, in a second terminal:
     python test_api.py
 
 ## API
-GET /health  -> {"status": "ok", "model_loaded": true, "features": [...]}
+GET /health -> {"status": "ok", "model_loaded": true, "model_version": "XGB-P7-12features-v2", ...}
 
 POST /predict (JSON body):
     {
@@ -28,11 +37,6 @@ POST /predict (JSON body):
       "ExcessiveThirst": 1,
       "UnexplainedWeightLoss": 0
     }
-Response:
-    {"probability": 87.5, "prediction": "Diabetes", "threshold": 0.5,
-     "warnings": [], "disclaimer": "..."}
 
-## Deploy on Render
-- Build command: pip install -r requirements.txt
-- Start command: gunicorn app:app
-- Environment variable: PYTHON_VERSION = 3.13.9
+Response: probability (%), prediction ("Diabetes" / "No Diabetes"), threshold,
+model_version, warnings, disclaimer.

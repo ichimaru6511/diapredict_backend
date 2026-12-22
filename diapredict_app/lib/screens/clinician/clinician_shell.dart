@@ -1,8 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../services/supa.dart';
 
 import '../../services/notification_center.dart';
 import '../../theme/app_theme.dart';
@@ -15,7 +14,7 @@ import 'clinician_profile_screen.dart';
 //   Nurse:  Patients | Profile
 //   Doctor: Patients | Review Queue | Profile
 class ClinicianShell extends StatefulWidget {
-  final String role; // 'doctor' or 'nurse'
+  final String role; // 'doktor' or 'jururawat'
 
   const ClinicianShell({super.key, required this.role});
 
@@ -26,31 +25,29 @@ class ClinicianShell extends StatefulWidget {
 class _ClinicianShellState extends State<ClinicianShell> {
   int _index = 0;
   int _pendingCount = 0; // badge number on the doctor's Review Queue tab
-  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _pendingSub;
+  StreamSubscription<List<Map<String, dynamic>>>? _pendingSub;
 
-  bool get _isDoctor => widget.role == 'doctor';
+  bool get _isDoctor => widget.role == 'doktor';
 
   @override
   void initState() {
     super.initState();
 
-    // in-app notifications: show a pop-up banner when a new one arrives
+    // in-app notifikasi: show a pop-up banner when a new one arrives
     NotificationCenter.start(
-      uid: FirebaseAuth.instance.currentUser!.uid,
+      uid: myUid,
       role: widget.role,
       onNew: _showNotificationBanner,
     );
 
-    // keep counting the assessments waiting for review
+    // keep counting the penilaian waiting for review
     if (_isDoctor) {
-      _pendingSub = FirebaseFirestore.instance
-          .collectionGroup('assessments')
-          .where('reviewStatus', isEqualTo: 'pending_review')
-          .snapshots()
-          .listen(
-        (snapshot) {
-          final count = snapshot.docs
-              .where((d) => d.data()['enteredInError'] != true)
+      _pendingSub = liveView('v_penilaian', penilaianTables).listen(
+        (rows) {
+          final count = rows
+              .where((r) =>
+                  r['status_semakan'] == 'menunggu_semakan' &&
+                  r['ralat_kemasukan'] != true)
               .length;
           if (mounted) setState(() => _pendingCount = count);
         },
@@ -74,11 +71,11 @@ class _ClinicianShellState extends State<ClinicianShell> {
         content: Row(
           children: [
             Icon(
-              data['type'] == 'flagged' ? Icons.flag_outlined : Icons.task_alt,
+              data['jenis'] != 'disemak' ? Icons.flag_outlined : Icons.task_alt,
               color: Colors.white,
             ),
             const SizedBox(width: 12),
-            Expanded(child: Text((data['message'] ?? '').toString())),
+            Expanded(child: Text((data['mesej'] ?? '').toString())),
           ],
         ),
         action: SnackBarAction(
@@ -89,8 +86,8 @@ class _ClinicianShellState extends State<ClinicianShell> {
               context,
               MaterialPageRoute(
                 builder: (context) => AssessmentDetailScreen(
-                  patientId: data['patientId'],
-                  assessmentId: data['assessmentId'],
+                  patientId: data['id_pesakit'],
+                  assessmentId: data['id_penilaian'],
                   role: widget.role,
                 ),
               ),

@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../theme/app_theme.dart';
 import '../utils/auth_errors.dart';
+import '../services/supa.dart';
 import 'registration_submitted_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -22,7 +22,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
 
-  String? _role; // 'doctor' or 'nurse' (Administrator is not available here)
+  String? _role; // 'doktor' or 'jururawat' (Administrator is not available here)
   bool _loading = false;
   bool _hidePassword = true;
 
@@ -39,8 +39,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   // label of the registration number field changes with the selected role
   String get _regNoLabel {
-    if (_role == 'doctor') return 'MMC Registration Number';
-    if (_role == 'nurse') return 'Nursing Registration Number';
+    if (_role == 'doktor') return 'MMC Registration Number';
+    if (_role == 'jururawat') return 'Nursing Registration Number';
     return 'Professional Registration Number';
   }
 
@@ -55,33 +55,23 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     setState(() => _loading = true);
 
-    UserCredential? credential;
-    bool profileSaved = false;
-
     try {
-      // 1. create the login account in Firebase Authentication
-      credential = await FirebaseAuth.instance.createUserWithEmailAndPassword(
+      // 1. create the login account. The database (trigger handle_new_user)
+      //    then saves the professional details in the pengguna table with
+      //    status "pending" and records 'register' in the activity log.
+      await sb.auth.signUp(
         email: _emailController.text.trim().toLowerCase(),
         password: _passwordController.text,
+        data: {
+          'nama': _nameController.text.trim(),
+          'peranan': _role,
+          'no_pendaftaran': _regNoController.text.trim(),
+          'tempat_kerja': _workplaceController.text.trim(),
+        },
       );
-      final user = credential.user!;
-      await user.updateDisplayName(_nameController.text.trim());
 
-      // 2. save the professional details in Firestore with status "pending"
-      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-        'name': _nameController.text.trim(),
-        'email': _emailController.text.trim().toLowerCase(),
-        'role': _role,
-        'registrationNo': _regNoController.text.trim(),
-        'registrationType': _role == 'doctor' ? 'MMC' : 'Nursing',
-        'workplace': _workplaceController.text.trim(),
-        'status': 'pending',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-      profileSaved = true;
-
-      // 3. sign out: no access until an administrator approves the account
-      await FirebaseAuth.instance.signOut();
+      // 2. sign out: no access until an administrator approves the account
+      await sb.auth.signOut();
 
       if (!mounted) return;
       Navigator.pushReplacement(
@@ -90,20 +80,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
           builder: (context) => const RegistrationSubmittedScreen(),
         ),
       );
-    } on FirebaseException catch (e) {
-      // if the login account was created but the details were not saved,
-      // remove the account so the user can register again cleanly
-      if (credential != null && !profileSaved) {
-        try {
-          await credential.user?.delete();
-        } catch (_) {}
-      }
-      if (e is FirebaseAuthException) {
-        _showMessage(authErrorMessage(e.code));
-      } else {
-        _showMessage('Could not submit your registration (${e.code}). '
-            'Please try again.');
-      }
+    } on AuthException catch (e) {
+      _showMessage(authErrorMessage(e));
+    } catch (e) {
+      _showMessage('Could not submit your registration (${errorText(e)}). '
+          'Please try again.');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -188,8 +169,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     border: OutlineInputBorder(),
                   ),
                   items: const [
-                    DropdownMenuItem(value: 'doctor', child: Text('Doctor')),
-                    DropdownMenuItem(value: 'nurse', child: Text('Nurse')),
+                    DropdownMenuItem(value: 'doktor', child: Text('Doctor')),
+                    DropdownMenuItem(value: 'jururawat', child: Text('Nurse')),
                   ],
                   onChanged: (value) {
                     setState(() => _role = value);

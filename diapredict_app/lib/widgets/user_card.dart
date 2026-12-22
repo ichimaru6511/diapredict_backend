@@ -13,8 +13,8 @@ class UserCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final role = data['role'] as String?;
-    final workplace = (data['workplace'] ?? '').toString();
+    final role = data['peranan'] as String?;
+    final workplace = (data['tempat_kerja'] ?? '').toString();
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -28,7 +28,7 @@ class UserCard extends StatelessWidget {
               CircleAvatar(
                 backgroundColor: AppColors.surfaceLight,
                 child: Icon(
-                  role == 'doctor'
+                  role == 'doktor'
                       ? Icons.medical_services_outlined
                       : Icons.health_and_safety_outlined,
                   color: AppColors.primary,
@@ -40,7 +40,7 @@ class UserCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      (data['name'] ?? '-').toString(),
+                      (data['nama'] ?? '-').toString(),
                       style: const TextStyle(
                         fontWeight: FontWeight.w600,
                         fontSize: 16,
@@ -48,7 +48,7 @@ class UserCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${roleLabel(role)} • ${data['registrationNo'] ?? '-'}',
+                      '${roleLabel(role)} • ${data['no_pendaftaran'] ?? '-'}',
                       style: const TextStyle(color: AppColors.textSecondary),
                     ),
                     if (workplace.isNotEmpty)

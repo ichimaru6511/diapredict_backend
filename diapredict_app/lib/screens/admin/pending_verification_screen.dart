@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../services/supa.dart';
 
 import '../../theme/app_theme.dart';
 import '../../widgets/user_card.dart';
@@ -12,11 +12,13 @@ class PendingVerificationScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Pending Verification')),
-      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance
-            .collection('users')
-            .where('status', isEqualTo: 'pending')
-            .snapshots(),
+      body: StreamBuilder<List<Map<String, dynamic>>>(
+        stream: sb
+            .from('pengguna')
+            .stream(primaryKey: ['id_pengguna'])
+            .order('tarikh_dicipta', ascending: true)
+            .map((rows) =>
+                rows.where((r) => r['status'] == 'menunggu').toList()),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return const Center(child: Text('Unable to load registrations.'));
@@ -25,15 +27,8 @@ class PendingVerificationScreen extends StatelessWidget {
             return const Center(child: CircularProgressIndicator());
           }
 
-          final docs = snapshot.data!.docs.toList();
-
-          // oldest registration first (sorted here, so no Firestore index is needed)
-          docs.sort((a, b) {
-            final ta = a.data()['createdAt'];
-            final tb = b.data()['createdAt'];
-            if (ta is Timestamp && tb is Timestamp) return ta.compareTo(tb);
-            return 0;
-          });
+          // oldest registration first
+          final docs = snapshot.data!;
 
           if (docs.isEmpty) {
             return const Center(
@@ -66,12 +61,12 @@ class PendingVerificationScreen extends StatelessWidget {
             itemCount: docs.length,
             itemBuilder: (context, i) {
               return UserCard(
-                data: docs[i].data(),
+                data: docs[i],
                 onTap: () {
                   Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (context) => UserDetailScreen(uid: docs[i].id),
+                      builder: (context) => UserDetailScreen(uid: docs[i]['id_pengguna'] as String),
                     ),
                   );
                 },

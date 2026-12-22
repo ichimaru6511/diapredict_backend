@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:google_fonts/google_fonts.dart';
 
-import 'firebase_options.dart';
+import 'services/supa.dart';
 import 'theme/app_theme.dart';
 import 'screens/login_screen.dart';
 import 'screens/account_status_screen.dart';
@@ -11,11 +10,9 @@ import 'screens/admin/admin_shell.dart';
 import 'screens/clinician/clinician_shell.dart';
 
 void main() async {
-  // needed before using Firebase
+  // needed before using Supabase
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
+  await Supabase.initialize(url: supabaseUrl, anonKey: supabaseKey);
   runApp(const DiaPredictApp());
 }
 
@@ -24,10 +21,12 @@ class DiaPredictApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+        return MaterialApp(
       title: 'DiaPredict',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.dark,
+      theme: AppTheme.dark.copyWith(
+        textTheme: GoogleFonts.nunitoTextTheme(AppTheme.dark.textTheme),
+      ),
       home: const AuthGate(),
     );
   }
@@ -35,30 +34,32 @@ class DiaPredictApp extends StatelessWidget {
 
 // Step 1: is anyone signed in?
 //   No  -> Login screen
-//   Yes -> ProfileGate checks the user's account status in Firestore
+//   Yes -> ProfileGate checks the user's account status in the pengguna table
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<User?>(
-      stream: FirebaseAuth.instance.userChanges(),
+    return StreamBuilder<AuthState>(
+      stream: sb.auth.onAuthStateChange,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const _LoadingScreen();
+        if (!snapshot.hasData && sb.auth.currentSession == null) {
+          return snapshot.connectionState == ConnectionState.waiting
+              ? const _LoadingScreen()
+              : const LoginScreen();
         }
-        final user = snapshot.data;
+        final user = sb.auth.currentSession?.user;
         if (user == null) {
           return const LoginScreen();
         }
         // the key makes a new ProfileGate if a different user signs in
-        return ProfileGate(key: ValueKey(user.uid), uid: user.uid);
+        return ProfileGate(key: ValueKey(user.id), uid: user.id);
       },
     );
   }
 }
 
-// Step 2: read users/{uid} from Firestore and route by account status and role.
+// Step 2: read the user's row in the pengguna table and route by account status and role.
 // Only approved accounts can reach the app; everyone else sees a status screen.
 class ProfileGate extends StatefulWidget {
   final String uid;
@@ -70,7 +71,7 @@ class ProfileGate extends StatefulWidget {
 }
 
 class _ProfileGateState extends State<ProfileGate> {
-  late Stream<DocumentSnapshot<Map<String, dynamic>>> _profileStream;
+  late Stream<Map<String, dynamic>?> _profileStream;
 
   @override
   void initState() {
@@ -81,21 +82,18 @@ class _ProfileGateState extends State<ProfileGate> {
   // created once (and again only when retrying), so the stream is not
   // restarted on every rebuild
   void _listen() {
-    _profileStream = FirebaseFirestore.instance
-        .collection('users')
-        .doc(widget.uid)
-        .snapshots();
+    _profileStream = watchRow('pengguna', 'id_pengguna', widget.uid);
   }
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+    return StreamBuilder<Map<String, dynamic>?>(
       stream: _profileStream,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           // when signing out, the old listener fails with permission-denied
           // for a moment; that is expected, so just wait for the Login screen
-          if (FirebaseAuth.instance.currentUser == null) {
+          if (sb.auth.currentUser == null) {
             return const _LoadingScreen();
           }
           debugPrint('ProfileGate error: ${snapshot.error}');
@@ -105,26 +103,26 @@ class _ProfileGateState extends State<ProfileGate> {
           );
         }
 
-        if (!snapshot.hasData) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
           return const _LoadingScreen();
         }
 
-        final data = snapshot.data!.data();
+        final data = snapshot.data;
         if (data == null) {
           return const AccountStatusScreen(status: 'missing');
         }
 
         // ignore capital letters and extra spaces (e.g. "Approved ")
         final status =
-            (data['status'] ?? 'pending').toString().trim().toLowerCase();
+            (data['status'] ?? 'menunggu').toString().trim().toLowerCase();
 
-        if (status == 'approved') {
+        if (status == 'diluluskan') {
           final role =
-              (data['role'] ?? '').toString().trim().toLowerCase();
-          if (role == 'admin') {
+              (data['peranan'] ?? '').toString().trim().toLowerCase();
+          if (role == 'pentadbir') {
             return const AdminShell();
           }
-          if (role == 'doctor' || role == 'nurse') {
+          if (role == 'doktor' || role == 'jururawat') {
             return ClinicianShell(role: role);
           }
           // any other role value is not recognised

@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../services/prediction_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/assessment_labels.dart';
 import '../../utils/user_labels.dart';
+import '../../services/supa.dart';
 
 // Shows the model result before it is saved.
 // Returns true to the previous screen if the assessment was saved.
@@ -133,41 +132,30 @@ class _AssessmentResultScreenState extends State<AssessmentResultScreen> {
     if (!confirmed) return;
 
     setState(() => _saving = true);
-    final user = FirebaseAuth.instance.currentUser!;
     final r = widget.result;
 
-    // inputs and prediction are saved together and are not edited later
-    final data = <String, dynamic>{
-      'inputs': widget.inputs,
-      'probability': r.probability,
-      'predictedClass': r.prediction,
-      'threshold': r.threshold,
-      'warnings': r.warnings,
-      'modelVersion': PredictionService.modelVersion,
-      'createdBy': user.uid,
-      'createdByName': user.displayName ?? '',
-      'createdByRole': widget.role,
-      'createdAt': FieldValue.serverTimestamp(),
-      'nurseNotes': widget.role == 'nurse' ? _notesController.text.trim() : '',
-      'reviewStatus': 'none',
-      'enteredInError': false,
-    };
-
     try {
-      await FirebaseFirestore.instance
-          .collection('patients')
-          .doc(widget.patientId)
-          .collection('assessments')
-          .add(data);
+      // inputs and prediction are saved together and are not edited later.
+      // The database records the creator (name and role), the time, and
+      // writes 'assessment_created' to the activity log.
+      await sb.rpc('cipta_penilaian', params: {
+        'p_pesakit': widget.patientId,
+        'p_data_input': widget.inputs,
+        'p_kebarangkalian': r.probability,
+        'p_kelas_ramalan': r.prediction,
+        'p_nota_jururawat':
+            widget.role == 'jururawat' ? _notesController.text.trim() : '',
+      });
+
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Assessment saved.')),
       );
       Navigator.pop(context, true);
-    } on FirebaseException catch (e) {
+    } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not save assessment (${e.code}).')),
+        SnackBar(content: Text('Could not save assessment (${errorText(e)}).')),
       );
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -228,13 +216,7 @@ class _AssessmentResultScreenState extends State<AssessmentResultScreen> {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      'Model prediction (Random Forest, threshold '
-                      '${(r.threshold * 100).toStringAsFixed(0)}%). '
-                      'This is not a confirmed diagnosis.',
-                      style: const TextStyle(
-                          color: AppColors.textSecondary, fontSize: 12),
-                    ),
+                  
                   ],
                 ),
               ),
@@ -326,7 +308,7 @@ class _AssessmentResultScreenState extends State<AssessmentResultScreen> {
             const SizedBox(height: 16),
 
             // nurse notes (optional)
-            if (widget.role == 'nurse') ...[
+            if (widget.role == 'jururawat') ...[
               TextField(
                 controller: _notesController,
                 maxLines: 3,

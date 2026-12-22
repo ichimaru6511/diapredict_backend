@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import '../services/supa.dart';
 
 import '../theme/app_theme.dart';
 import 'user_labels.dart';
@@ -38,14 +38,14 @@ String featureValue(String key, dynamic value) {
 }
 
 String reviewStatusLabel(String? status) {
-  if (status == 'pending_review') return 'Pending Review';
-  if (status == 'reviewed') return 'Reviewed';
+  if (status == 'menunggu_semakan') return 'Pending Review';
+  if (status == 'disemak') return 'Reviewed';
   return 'Not Flagged';
 }
 
 Color reviewStatusColor(String? status) {
-  if (status == 'pending_review') return pendingColor;
-  if (status == 'reviewed') return AppColors.accentGreen;
+  if (status == 'menunggu_semakan') return pendingColor;
+  if (status == 'disemak') return AppColors.accentGreen;
   return AppColors.textSecondary;
 }
 
@@ -53,10 +53,10 @@ Color predictionColor(String? predictedClass) {
   return predictedClass == 'Diabetes' ? AppColors.danger : AppColors.accentGreen;
 }
 
-// Firestore Timestamp -> "dd/mm/yyyy hh:mm"
+// database timestamp -> "dd/mm/yyyy hh:mm"
 String formatDateTime(dynamic value) {
-  if (value is Timestamp) {
-    final d = value.toDate();
+  final d = toDateTime(value);
+  if (d != null) {
     String two(int n) => n.toString().padLeft(2, '0');
     return '${two(d.day)}/${two(d.month)}/${d.year} ${two(d.hour)}:${two(d.minute)}';
   }

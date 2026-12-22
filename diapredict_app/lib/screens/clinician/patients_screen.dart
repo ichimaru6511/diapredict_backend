@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../services/supa.dart';
 
 import '../../theme/app_theme.dart';
+import '../../utils/patient_labels.dart';
 import '../../widgets/notification_bell.dart';
 import 'patient_form_screen.dart';
 import 'patient_detail_screen.dart';
 
 class PatientsScreen extends StatefulWidget {
-  final String role; // 'doctor' or 'nurse'
+  final String role; // 'doktor' or 'jururawat'
 
   const PatientsScreen({super.key, required this.role});
 
@@ -27,10 +28,14 @@ class _PatientsScreenState extends State<PatientsScreen> {
 
   bool _matches(Map<String, dynamic> data) {
     if (_search.isEmpty) return true;
-    final name = (data['name'] ?? '').toString().toLowerCase();
-    final mrn = (data['mrn'] ?? '').toString().toLowerCase();
+    final name = (data['nama'] ?? '').toString().toLowerCase();
+    final mrn = (data['no_mrn'] ?? '').toString().toLowerCase();
     return name.contains(_search) || mrn.contains(_search);
   }
+
+  // Role separation: nurses register pesakit (patient intake);
+  // doctors search and view existing pesakit only.
+  bool get _canAddPatient => widget.role == 'jururawat';
 
   @override
   Widget build(BuildContext context) {
@@ -39,17 +44,20 @@ class _PatientsScreenState extends State<PatientsScreen> {
         title: const Text('Patients'),
         actions: [NotificationBell(role: widget.role)],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        icon: const Icon(Icons.person_add_alt_1),
-        label: const Text('Add Patient'),
-        onPressed: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-                builder: (context) => PatientFormScreen(role: widget.role)),
-          );
-        },
-      ),
+      floatingActionButton: !_canAddPatient
+          ? null
+          : FloatingActionButton.extended(
+              icon: const Icon(Icons.person_add_alt_1),
+              label: const Text('Add Patient'),
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (context) =>
+                          PatientFormScreen(role: widget.role)),
+                );
+              },
+            ),
       body: Column(
         children: [
           // search box
@@ -58,7 +66,7 @@ class _PatientsScreenState extends State<PatientsScreen> {
             child: TextField(
               controller: _searchController,
               decoration: InputDecoration(
-                hintText: 'Search by name or MRN',
+                hintText: 'Search by name or Patient ID',
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: _search.isEmpty
                     ? null
@@ -78,10 +86,8 @@ class _PatientsScreenState extends State<PatientsScreen> {
 
           // patient list
           Expanded(
-            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: FirebaseFirestore.instance
-                  .collection('patients')
-                  .snapshots(),
+            child: StreamBuilder<List<Map<String, dynamic>>>(
+              stream: sb.from('pesakit').stream(primaryKey: ['id_pesakit']),
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
                   return const Center(child: Text('Unable to load patients.'));
@@ -90,16 +96,14 @@ class _PatientsScreenState extends State<PatientsScreen> {
                   return const Center(child: CircularProgressIndicator());
                 }
 
-                final docs = snapshot.data!.docs
-                    .where((doc) => _matches(doc.data()))
-                    .toList();
+                final docs =
+                    snapshot.data!.where((row) => _matches(row)).toList();
 
                 // sort by name
-                docs.sort((a, b) => (a.data()['name'] ?? '')
+                docs.sort((a, b) => (a['nama'] ?? '')
                     .toString()
                     .toLowerCase()
-                    .compareTo(
-                        (b.data()['name'] ?? '').toString().toLowerCase()));
+                    .compareTo((b['nama'] ?? '').toString().toLowerCase()));
 
                 if (docs.isEmpty) {
                   return Center(
@@ -120,9 +124,13 @@ class _PatientsScreenState extends State<PatientsScreen> {
                           ),
                           const SizedBox(height: 4),
                           if (_search.isEmpty)
-                            const Text(
-                              'Tap "Add Patient" to register a patient.',
-                              style: TextStyle(color: AppColors.textSecondary),
+                            Text(
+                              _canAddPatient
+                                  ? 'Tap "Add Patient" to register a patient.'
+                                  : 'Patients are registered by nurses.',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                  color: AppColors.textSecondary),
                             ),
                         ],
                       ),
@@ -135,7 +143,7 @@ class _PatientsScreenState extends State<PatientsScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
                   itemCount: docs.length,
                   itemBuilder: (context, i) {
-                    final data = docs[i].data();
+                    final data = docs[i];
                     return _PatientCard(
                       data: data,
                       onTap: () {
@@ -144,7 +152,7 @@ class _PatientsScreenState extends State<PatientsScreen> {
                           MaterialPageRoute(
                             builder: (context) =>
                                 PatientDetailScreen(
-                                    patientId: docs[i].id, role: widget.role),
+                                    patientId: data['id_pesakit'] as String, role: widget.role),
                           ),
                         );
                       },
@@ -187,14 +195,14 @@ class _PatientCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      (data['name'] ?? '-').toString(),
+                      (data['nama'] ?? '-').toString(),
                       style: const TextStyle(
                           fontWeight: FontWeight.w600, fontSize: 16),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'MRN: ${data['mrn'] ?? '-'}  •  '
-                      '${data['age'] ?? '-'} y  •  ${data['gender'] ?? '-'}',
+                      'ID: ${data['no_mrn'] ?? '-'}  •  '
+                      '${patientAge(data)} y  •  ${data['jantina'] ?? '-'}',
                       style: const TextStyle(color: AppColors.textSecondary),
                     ),
                   ],

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../services/supa.dart';
 
 import '../../theme/app_theme.dart';
 import '../../utils/user_labels.dart';
@@ -13,8 +13,8 @@ class AdminDashboardScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Admin Dashboard')),
-      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collection('users').snapshots(),
+      body: StreamBuilder<List<Map<String, dynamic>>>(
+        stream: sb.from('pengguna').stream(primaryKey: ['id_pengguna']),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return const Center(child: Text('Unable to load data.'));
@@ -30,20 +30,19 @@ class AdminDashboardScreen extends StatelessWidget {
           int rejected = 0;
           int deactivated = 0;
 
-          for (final doc in snapshot.data!.docs) {
-            final data = doc.data();
-            final role = data['role'];
+          for (final data in snapshot.data!) {
+            final role = data['peranan'];
             final status = data['status'];
-            if (role == 'admin') continue;
+            if (role == 'pentadbir') continue;
 
-            if (status == 'pending') {
+            if (status == 'menunggu') {
               pending++;
-            } else if (status == 'approved') {
-              if (role == 'doctor') doctors++;
-              if (role == 'nurse') nurses++;
-            } else if (status == 'rejected') {
+            } else if (status == 'diluluskan') {
+              if (role == 'doktor') doctors++;
+              if (role == 'jururawat') nurses++;
+            } else if (status == 'ditolak') {
               rejected++;
-            } else if (status == 'deactivated') {
+            } else if (status == 'dinyahaktif') {
               deactivated++;
             }
           }

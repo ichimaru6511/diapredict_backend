@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import '../services/supa.dart';
 
 import '../theme/app_theme.dart';
 
@@ -9,11 +9,11 @@ const Color pendingColor = Color(0xFFF5B942); // amber
 
 String roleLabel(String? role) {
   switch (role) {
-    case 'doctor':
+    case 'doktor':
       return 'Doctor';
-    case 'nurse':
+    case 'jururawat':
       return 'Nurse';
-    case 'admin':
+    case 'pentadbir':
       return 'Administrator';
     default:
       return '-';
@@ -22,13 +22,13 @@ String roleLabel(String? role) {
 
 String statusLabel(String? status) {
   switch (status) {
-    case 'pending':
+    case 'menunggu':
       return 'Pending';
-    case 'approved':
+    case 'diluluskan':
       return 'Approved';
-    case 'rejected':
+    case 'ditolak':
       return 'Rejected';
-    case 'deactivated':
+    case 'dinyahaktif':
       return 'Deactivated';
     default:
       return status ?? '-';
@@ -37,11 +37,11 @@ String statusLabel(String? status) {
 
 Color statusColor(String? status) {
   switch (status) {
-    case 'pending':
+    case 'menunggu':
       return pendingColor;
-    case 'approved':
+    case 'diluluskan':
       return AppColors.accentGreen;
-    case 'rejected':
+    case 'ditolak':
       return AppColors.danger;
     default:
       return AppColors.textSecondary;
@@ -50,15 +50,31 @@ Color statusColor(String? status) {
 
 // label for the registration number, based on the role
 String registrationLabel(String? role) {
-  if (role == 'doctor') return 'MMC Registration Number';
-  if (role == 'nurse') return 'Nursing Registration Number';
+  if (role == 'doktor') return 'MMC Registration Number';
+  if (role == 'jururawat') return 'Nursing Registration Number';
   return 'Registration Number';
 }
 
-// Firestore Timestamp -> "dd/mm/yyyy"
+// registration body of each role (doctors: MMC, nurses: LJM)
+String registrationTypeOf(String? role) =>
+    role == 'doktor' ? 'MMC' : (role == 'jururawat' ? 'LJM' : '');
+
+// full name of the professional registration body
+String registrationTypeLabel(String? type) {
+  switch (type) {
+    case 'MMC':
+      return 'Malaysian Medical Council (MMC)';
+    case 'LJM':
+      return 'Nursing Board Malaysia';
+    default:
+      return (type == null || type.isEmpty) ? '-' : type;
+  }
+}
+
+// database timestamp -> "dd/mm/yyyy"
 String formatDate(dynamic value) {
-  if (value is Timestamp) {
-    final d = value.toDate();
+  final d = toDateTime(value);
+  if (d != null) {
     final day = d.day.toString().padLeft(2, '0');
     final month = d.month.toString().padLeft(2, '0');
     return '$day/$month/${d.year}';

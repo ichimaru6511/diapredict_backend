@@ -11,8 +11,10 @@ class PredictionResult {
   final double threshold; // 0.5
   final List<String> warnings;
   final String disclaimer;
+  final String modelVersion; // sent by the server, e.g. XGB-P7-12features-v2
 
   PredictionResult({
+    required this.modelVersion,
     required this.probability,
     required this.prediction,
     required this.threshold,
@@ -28,6 +30,8 @@ class PredictionResult {
       threshold: (json['threshold'] as num).toDouble(),
       warnings: warningList.map((w) => w.toString()).toList(),
       disclaimer: (json['disclaimer'] ?? '').toString(),
+      modelVersion:
+          (json['model_version'] ?? PredictionService.modelVersion).toString(),
     );
   }
 }
@@ -42,11 +46,11 @@ class PredictionException implements Exception {
 }
 
 class PredictionService {
-  // Flask backend hosted on Render (serves the selected Random Forest model)
+  // Flask backend hosted on Render (serves the selected XGBoost model, P7)
   static const String baseUrl = 'https://diapredict-backend-gmnl.onrender.com';
 
   // saved with every assessment so each result can be traced to its model
-  static const String modelVersion = 'RF-6features-v1';
+  static const String modelVersion = 'XGB-P7-12features-v2';
 
   static Future<PredictionResult> predict(Map<String, num> inputs) async {
     http.Response response;

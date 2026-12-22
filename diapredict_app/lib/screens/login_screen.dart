@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../utils/auth_errors.dart';
+import '../services/audit_log.dart';
+import '../services/supa.dart';
 import 'register_screen.dart';
+import 'reset_password_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -38,30 +41,31 @@ class _LoginScreenState extends State<LoginScreen> {
 
     setState(() => _loading = true);
     try {
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: _emailController.text.trim(),
+      await sb.auth.signInWithPassword(
+        email: _emailController.text.trim().toLowerCase(),
         password: _passwordController.text,
       );
-      // no navigation needed: AuthGate (main.dart) switches to HomeScreen
-    } on FirebaseAuthException catch (e) {
-      _showMessage(authErrorMessage(e.code));
+      // activity log (also records logins by pending/deactivated accounts)
+      await AuditLog.write('log_masuk');
+      // no navigation needed: AuthGate (main.dart) switches to the app
+    } on AuthException catch (e) {
+      _showMessage(authErrorMessage(e));
+    } catch (e) {
+      _showMessage('Could not log in (${errorText(e)}).');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  Future<void> _forgotPassword() async {
-    final email = _emailController.text.trim();
-    if (email.isEmpty || !email.contains('@')) {
-      _showMessage('Enter your email above first, then tap "Forgot password?".');
-      return;
-    }
-    try {
-      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
-      _showMessage('Password reset email sent to $email.');
-    } on FirebaseAuthException catch (e) {
-      _showMessage(authErrorMessage(e.code));
-    }
+  // opens the Reset Password screen (a code is sent to the email)
+  void _forgotPassword() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) =>
+            ResetPasswordScreen(initialEmail: _emailController.text.trim()),
+      ),
+    );
   }
 
   @override
@@ -79,7 +83,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // logo and title
-                  Icon(Icons.bloodtype, size: 72, color: colors.primary),
+                  Image.asset('assets/images/logo.png', width: 140 , height: 140),
                   const SizedBox(height: 12),
                   Text(
                     'DiaPredict',

@@ -19,7 +19,13 @@ service cloud.firestore {
         && request.resource.data.status == 'pending'
         && request.resource.data.role in ['doctor', 'nurse']
         && request.resource.data.keys().hasOnly(['name','email','role','registrationNo','registrationType','workplace','status','createdAt']);
-      allow update: if (signedIn() && request.auth.uid == uid && onlyChanges(['name','workplace']))
+      // own profile: only name, workplace, department and phone number (Edit Profile)
+      allow update: if (signedIn() && request.auth.uid == uid
+            && onlyChanges(['name','workplace','department','phoneNumber'])
+            && request.resource.data.name is string && request.resource.data.name.size() > 0
+            && request.resource.data.get('department', '') is string
+            && request.resource.data.get('phoneNumber', '') is string
+            && request.resource.data.get('phoneNumber', '').size() <= 20)
         || (isAdmin() && request.auth.uid != uid
             && onlyChanges(['status','approvedBy','approvedAt','statusUpdatedBy','statusUpdatedAt'])
             && request.resource.data.status in ['pending','approved','rejected','deactivated']);
@@ -27,8 +33,33 @@ service cloud.firestore {
     }
 
     // ---------- patients and assessments ----------
+    // Patient ID counter (gives each new patient the next ID, e.g. P0003)
+    match /counters/patients {
+      allow read: if isClinician();
+      allow create: if isNurse()
+        && request.resource.data.keys().hasOnly(['lastNumber'])
+        && request.resource.data.lastNumber is int;
+      allow update: if isNurse()
+        && request.resource.data.keys().hasOnly(['lastNumber'])
+        && request.resource.data.lastNumber > resource.data.lastNumber;
+      allow delete: if false;
+    }
+
+    // Nurses register and edit patients (patient intake).
+    // Doctors can read patients and create assessments, but not patient records.
     match /patients/{patientId} {
-      allow read, create, update: if isClinician();
+      allow read: if isClinician();
+      allow create: if isNurse()
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.mrn is string;
+      // Patient ID (mrn) and creation details can never change;
+      // only demographic / contact fields can be updated
+      allow update: if isNurse()
+        && onlyChanges(['name','dob','age','gender','phone','email','address',
+                        'emergencyName','emergencyRelationship','emergencyPhone',
+                        'heightCm','weightKg','bmi',
+                        'updatedBy','updatedByName','updatedAt'])
+        && request.resource.data.updatedBy == request.auth.uid;
       allow delete: if false;
 
       match /assessments/{assessmentId} {
@@ -88,6 +119,21 @@ service cloud.firestore {
       allow create, update: if isDoctor() && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['name','dutyDate','updatedAt']);
       allow delete: if isAdmin();
+    }
+
+    // ---------- activity (audit) log ----------
+    // Any signed-in user with a profile can ADD an entry about THEMSELVES
+    // (correct uid and role, server time). Only the admin can read.
+    // Nobody can change or delete an entry.
+    match /auditLogs/{logId} {
+      allow read: if isAdmin();
+      allow create: if hasProfile()
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorRole == myProfile().role
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.action is string
+        && request.resource.data.keys().hasOnly(['action','actorUid','actorName','actorRole','targetType','targetId','targetLabel','details','createdAt']);
+      allow update, delete: if false;
     }
 
     // ---------- notifications ----------

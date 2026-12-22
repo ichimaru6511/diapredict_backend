@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-
+import '../services/audit_log.dart';
 import '../theme/app_theme.dart';
 
+
 // Shown when a signed-in user is not approved yet (or cannot use the app).
-// status: 'pending', 'rejected', 'deactivated', 'missing' or 'error'
+// status: 'menunggu', 'ditolak', 'dinyahaktif', 'missing' or 'error'
 class AccountStatusScreen extends StatelessWidget {
     final String status;
   final VoidCallback? onRetry; // only used for the 'error' status
@@ -17,20 +17,20 @@ class AccountStatusScreen extends StatelessWidget {
     String title;
     String message;
 
-    if (status == 'pending') {
+    if (status == 'menunggu') {
       icon = Icons.hourglass_top;
       iconColor = AppColors.primary;
       title = 'Pending Verification';
       message = 'Your professional account is currently pending '
           'administrator verification. You will be able to access '
           'DiaPredict once your account has been approved.';
-    } else if (status == 'rejected') {
+    } else if (status == 'ditolak') {
       icon = Icons.cancel_outlined;
       iconColor = AppColors.danger;
       title = 'Registration Not Approved';
       message = 'Your registration was not approved by the administrator. '
           'Please contact your administrator for more information.';
-    } else if (status == 'deactivated') {
+    } else if (status == 'dinyahaktif') {
       icon = Icons.block;
       iconColor = AppColors.danger;
       title = 'Account Deactivated';
@@ -93,7 +93,7 @@ class AccountStatusScreen extends StatelessWidget {
                   height: 50,
                   child: FilledButton(
                     // AuthGate (main.dart) returns to the Login screen
-                    onPressed: () => FirebaseAuth.instance.signOut(),
+                      onPressed: () => AuditLog.signOut(),
                     child: const Text('Back to Sign In',
                         style: TextStyle(fontSize: 16)),
                   ),
