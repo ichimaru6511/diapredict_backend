@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import '../utils/patient_labels.dart'; // dobToText, formatDob (same as Add Patient)
-import '../utils/user_labels.dart'; // pendingColor (amber)
 import 'calculate_age.dart';
+import 'screening_result_screen.dart';
 import 'screening_rules.dart';
+import 'screening_summary.dart';
 
 // Public self-check. No login, no database, no internet.
 // Answers stay in memory and are gone when the screen is closed.
@@ -142,14 +143,7 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
       answers: _answers,
     );
 
-    // _visible() leaves out women-only questions for men
-    final questions = [
-      ..._visible(historyQuestions),
-      ..._visible(symptomQuestions),
-      ..._visible(riskFactorQuestions),
-    ];
-
-    // Summary for the clinic. It is only kept in memory, never saved.
+    // Summary for the result and report pages. Only kept in memory.
     final summary = ScreeningSummary(
       name: _name.text.trim(),
       dob: _dob!,
@@ -159,16 +153,14 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
       heightCm: height,
       weightKg: weight,
       waistCm: waist,
-      yesAnswers: questions
-          .where((q) => _answers[q.id] == true)
-          .map((q) => q.text)
-          .toList(),
+      // ids answered "Yes"; women-only ids are ignored for men later
+      yesIds: _answers.keys.where((id) => _answers[id] == true).toSet(),
     );
 
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) =>
-            PublicScreeningResultScreen(result: result, summary: summary),
+            ScreeningResultScreen(result: result, summary: summary),
       ),
     );
   }
@@ -365,20 +357,14 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
       children: [
         _infoCard(),
         _whiteCard(title: 'Personal details', children: [
-          // full name (required, spaces trimmed)
+          // full name (optional, spaces trimmed when used)
           TextFormField(
             controller: _name,
             textCapitalization: TextCapitalization.words,
             decoration: const InputDecoration(
-              labelText: 'Full name',
+              labelText: 'Full name (optional)',
               prefixIcon: Icon(Icons.person_outline),
             ),
-            validator: (text) {
-              if ((text ?? '').trim().isEmpty) {
-                return 'Please enter your full name';
-              }
-              return null;
-            },
           ),
           const SizedBox(height: 16),
           // date of birth (picked from a calendar, like Add Patient)
@@ -587,253 +573,6 @@ class _ChoiceButton extends StatelessWidget {
           ],
           Flexible(child: Text(label, textAlign: TextAlign.center)),
         ],
-      ),
-    );
-  }
-}
-
-// What the user entered, shown on the result screen for the clinic.
-// Plain object in memory only: nothing here is saved, logged or sent.
-class ScreeningSummary {
-  final String name;
-  final DateTime dob;
-  final int age;
-  final DateTime screeningDate;
-  final Sex sex;
-  final double heightCm;
-  final double weightKg;
-  final double? waistCm; // null when not entered
-  final List<String> yesAnswers; // text of questions answered "Yes"
-
-  const ScreeningSummary({
-    required this.name,
-    required this.dob,
-    required this.age,
-    required this.screeningDate,
-    required this.sex,
-    required this.heightCm,
-    required this.weightKg,
-    required this.waistCm,
-    required this.yesAnswers,
-  });
-}
-
-class PublicScreeningResultScreen extends StatelessWidget {
-  final ScreeningResult result;
-  final ScreeningSummary summary;
-
-  const PublicScreeningResultScreen(
-      {super.key, required this.result, required this.summary});
-
-  // Colour shows meaning, but there is always an icon and a title too:
-  // red = see a clinic now, amber = test recommended, grey = information only.
-  // Never green, so no result looks like "all clear".
-  Color _levelColor(ScreeningLevel level) {
-    switch (level) {
-      case ScreeningLevel.hasSymptoms:
-        return AppColors.danger;
-      case ScreeningLevel.meetsCriteria:
-      case ScreeningLevel.ageOnly:
-        return pendingColor;
-      case ScreeningLevel.noCriteria:
-      case ScreeningLevel.underAge:
-      case ScreeningLevel.alreadyDiagnosed:
-        return AppColors.textSecondary; // neutral grey
-    }
-  }
-
-  IconData _levelIcon(ScreeningLevel level) {
-    switch (level) {
-      case ScreeningLevel.hasSymptoms:
-        return Icons.error_outline;
-      case ScreeningLevel.meetsCriteria:
-      case ScreeningLevel.ageOnly:
-        return Icons.warning_amber_rounded;
-      case ScreeningLevel.alreadyDiagnosed:
-        return Icons.medical_services_outlined;
-      case ScreeningLevel.noCriteria:
-      case ScreeningLevel.underAge:
-        return Icons.info_outline;
-    }
-  }
-
-  // 170.0 -> '170', 65.5 -> '65.5'
-  String _number(double value) {
-    return value == value.roundToDouble()
-        ? value.toInt().toString()
-        : value.toString();
-  }
-
-  // 1. Result card: icon, title and advice
-  Widget _resultCard(BuildContext context) {
-    final color = _levelColor(result.level);
-    final textTheme = Theme.of(context).textTheme;
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Color.alphaBlend(
-            color.withValues(alpha: 0.12), AppColors.surface),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color, width: 1.5),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(_levelIcon(result.level), color: color, size: 30),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(result.title,
-                    style: textTheme.titleLarge
-                        ?.copyWith(color: AppColors.textPrimary)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(result.advice,
-              style: textTheme.bodyLarge
-                  ?.copyWith(height: 1.4, color: AppColors.textPrimary)),
-        ],
-      ),
-    );
-  }
-
-  // 2. Why you got this result
-  Widget _reasonsCard() {
-    return Card(
-      color: AppColors.surface,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Why you got this result', style: AppText.sectionTitle),
-            const SizedBox(height: 8),
-            ...result.reasons.map((r) => Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Text('• $r',
-                      style: const TextStyle(color: AppColors.textPrimary)),
-                )),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // One "label: value" line in the summary card.
-  Widget _row(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(flex: 2, child: Text(label, style: AppText.helper)),
-          const SizedBox(width: 8),
-          Expanded(flex: 3, child: Text(value, style: AppText.fieldValue)),
-        ],
-      ),
-    );
-  }
-
-  // 3. Summary to show your clinic
-  Widget _summaryCard() {
-    final s = summary;
-    return Card(
-      color: AppColors.surface,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Summary to show your clinic',
-                style: AppText.sectionTitle),
-            const SizedBox(height: 12),
-            _row('Full name', s.name),
-            _row('Date of birth', formatDob(dobToText(s.dob))),
-            _row('Age', '${s.age} years'),
-            _row('Date of screening', formatDob(dobToText(s.screeningDate))),
-            _row('Sex', s.sex == Sex.female ? 'Female' : 'Male'),
-            _row('Height', '${_number(s.heightCm)} cm'),
-            _row('Weight', '${_number(s.weightKg)} kg'),
-            _row('BMI', calculateBmi(s.heightCm, s.weightKg).toStringAsFixed(1)),
-            if (s.waistCm != null) _row('Waist', '${_number(s.waistCm!)} cm'),
-            const SizedBox(height: 8),
-            const Text('Answered Yes', style: AppText.helper),
-            const SizedBox(height: 4),
-            if (s.yesAnswers.isEmpty)
-              const Text('None', style: TextStyle(color: AppColors.textPrimary))
-            else
-              ...s.yesAnswers.map((q) => Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Text('• $q',
-                        style: const TextStyle(color: AppColors.textPrimary)),
-                  )),
-          ],
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Your Result')),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _resultCard(context),
-              if (result.reasons.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                _reasonsCard(),
-              ],
-              const SizedBox(height: 12),
-              _summaryCard(),
-              const SizedBox(height: 8),
-              // 4. not-saved note
-              const Text(
-                'This summary is not saved. Take a screenshot if you want to '
-                'show it at a clinic.',
-                style: AppText.helper,
-              ),
-              const SizedBox(height: 16),
-              // 5. not a diagnosis + source
-              const Text(
-                'This is not a diagnosis. Diabetes can only be confirmed by '
-                'laboratory tests. The questions are adapted from the '
-                'Malaysian CPG for Type 2 Diabetes, 6th edition (2020).',
-                style: AppText.helper,
-              ),
-              const SizedBox(height: 24),
-              // 6. buttons
-              OutlinedButton(
-                onPressed: () => Navigator.of(context).pop(),
-                style: OutlinedButton.styleFrom(
-                  backgroundColor: AppColors.surface,
-                  foregroundColor: AppColors.primary,
-                  side: const BorderSide(color: AppColors.primary),
-                ),
-                child: const Text('Back to my answers'),
-              ),
-              const SizedBox(height: 12),
-              // Finish: close the result and the form, back to the login
-              // screen. The form is closed, so all answers are cleared.
-              FilledButton(
-                onPressed: () =>
-                    Navigator.of(context).popUntil((route) => route.isFirst),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text('Finish'),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
