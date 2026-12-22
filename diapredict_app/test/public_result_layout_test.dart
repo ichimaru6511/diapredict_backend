@@ -14,7 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 // Screen sizes (logical pixels) and text sizes to try.
 const sizes = [Size(320, 640), Size(360, 800)];
-const textScales = [1.0, 2.0];
+const textScales = [1.0, 1.3, 2.0];
 
 // Every answer set to one value (Q1 "No" unless changed).
 Map<String, Answer> allAnswers(Answer answer) => {
@@ -187,7 +187,8 @@ void main() {
         1,
         Lang.en);
     expect(find.text('Not sure or missing'), findsOneWidget);
-    expect(find.text(Txt.incompleteNoCriteria.en), findsOneWidget);
+    expect(find.text(Txt.incompleteTitle.en), findsOneWidget);
+    expect(find.byType(IncompleteNote), findsNothing); // not repeated
 
     // complete: everything No, normal BMI
     await showPage(
@@ -213,5 +214,109 @@ void main() {
       expect(reportLabel(q.id, Answer.yes).en, isNotEmpty, reason: q.id);
       expect(reportLabel(q.id, Answer.notSure).bm, isNotEmpty, reason: q.id);
     }
+  });
+
+  // ---------- Every level, complete and incomplete, in BM and EN ----------
+
+  group('every level shows the right texts', () {
+    // complete and incomplete people for each level. underAge and
+    // alreadyDiagnosed can never be incomplete.
+    Map<String, Answer> no(Map<String, Answer> changes) =>
+        {...allAnswers(Answer.no), ...changes};
+    final cases = <(String, ScreeningLevel, bool, ScreeningSummary)>[
+      ('underAge', ScreeningLevel.underAge, false, person(age: 15)),
+      ('alreadyDiagnosed', ScreeningLevel.alreadyDiagnosed, false,
+          person(answers: no({diagnosedId: Answer.yes}))),
+      ('hasSymptoms', ScreeningLevel.hasSymptoms, false,
+          person(answers: no({'thirst': Answer.yes}))),
+      ('hasSymptoms', ScreeningLevel.hasSymptoms, true,
+          person(answers: no(
+              {'thirst': Answer.yes, diagnosedId: Answer.notSure}))),
+      ('meetsCriteria', ScreeningLevel.meetsCriteria, false,
+          person(age: 25, answers: no({familyId: Answer.yes}))),
+      ('meetsCriteria', ScreeningLevel.meetsCriteria, true,
+          person(age: 25, answers: no(
+              {familyId: Answer.yes, 'thirst': Answer.notSure}))),
+      ('ageOnly', ScreeningLevel.ageOnly, false,
+          person(weight: 50, answers: no({}))),
+      ('ageOnly', ScreeningLevel.ageOnly, true,
+          person(weight: 50, answers: no({familyId: Answer.notSure}))),
+      ('noCriteria', ScreeningLevel.noCriteria, false,
+          person(age: 25, weight: 50, answers: no({}))),
+      ('noCriteria', ScreeningLevel.noCriteria, true,
+          person(age: 25, weight: 50, answers: no({familyId: Answer.notSure}))),
+    ];
+
+    for (final (name, level, incomplete, summary) in cases) {
+      final kind = incomplete ? 'incomplete' : 'complete';
+      for (final lang in Lang.values) {
+        testWidgets('$name, $kind, ${lang.name}', (tester) async {
+          // the test data really gives this level
+          expect(summary.level, level);
+          expect(summary.outcome.isIncomplete, incomplete);
+
+          final ownWording = level == ScreeningLevel.noCriteria && incomplete;
+          final title = ownWording
+              ? Txt.incompleteTitle
+              : Txt.levelTitles[level]!;
+          final message = ownWording
+              ? Txt.incompleteResultMessage
+              : Txt.levelMessages[level]!;
+          final nextStep = ownWording
+              ? Txt.incompleteNextStep
+              : Txt.levelNextSteps[level]!;
+          final note = incomplete && !ownWording;
+          final hasReport = level != ScreeningLevel.underAge &&
+              level != ScreeningLevel.alreadyDiagnosed;
+
+          // result page
+          await showPage(tester, ScreeningResultScreen(summary: summary),
+              const Size(360, 800), 1, lang);
+          expect(find.text(title.of(lang)), findsOneWidget);
+          expect(find.text(message.of(lang)), findsOneWidget);
+          expect(find.text(nextStep.of(lang)), findsOneWidget);
+          expect(find.byType(IncompleteNote), note ? findsOneWidget : findsNothing);
+          if (note) {
+            expect(find.text(Txt.incompleteOther.of(lang)), findsOneWidget);
+          }
+          expect(find.text(Txt.notSureOrMissing.of(lang)),
+              incomplete ? findsOneWidget : findsNothing);
+          expect(find.text(Txt.viewReport.of(lang)),
+              hasReport ? findsOneWidget : findsNothing);
+          // the other language is not mixed in
+          final other = lang == Lang.bm ? Lang.en : Lang.bm;
+          expect(find.text(title.of(other)), findsNothing);
+
+          // report page (only for levels that have one)
+          if (hasReport) {
+            await showPage(tester, ScreeningReportScreen(summary: summary),
+                const Size(360, 800), 1, lang);
+            expect(find.text(title.of(lang)), findsOneWidget);
+            expect(find.text(nextStep.of(lang)), findsOneWidget);
+            expect(find.byType(IncompleteNote),
+                note ? findsOneWidget : findsNothing);
+            expect(find.text(Txt.notSureOrMissing.of(lang)),
+                incomplete ? findsOneWidget : findsNothing);
+          }
+        });
+      }
+    }
+  });
+
+  test('incomplete "no criteria" uses the approved wording', () {
+    expect(Txt.incompleteTitle.bm, 'Keputusan saringan belum lengkap');
+    expect(Txt.incompleteTitle.en, 'Screening result is incomplete');
+    expect(Txt.incompleteResultMessage.bm,
+        'Ada maklumat yang tiada atau tidak pasti yang boleh mengubah '
+        'keputusan ini.');
+    expect(Txt.incompleteResultMessage.en,
+        'Some information is missing or uncertain and could change this '
+        'result.');
+    expect(Txt.incompleteNextStep.bm,
+        'Tanya klinik sama ada anda perlu disaring. Keputusan ini tidak '
+        'menolak kemungkinan diabetes.');
+    expect(Txt.incompleteNextStep.en,
+        'Ask a clinic whether you should be screened. This result does not '
+        'rule out diabetes.');
   });
 }

@@ -92,6 +92,18 @@ One answer covers the whole list. The user is not asked which medicine, so a scr
 
 If the two results differ, the uncertain information could change the recommendation, so the app shows the incomplete-result message. The displayed result always comes from run 1.
 
+How an incomplete result is shown (the level itself does not change):
+
+- Level "no criteria" and incomplete: the result card (same neutral colour) and the report use their own wording, and the separate incomplete note is not shown, so the message is not repeated. The "Not sure or missing" list stays.
+
+| Part | BM | EN |
+|---|---|---|
+| Heading | Keputusan saringan belum lengkap | Screening result is incomplete |
+| Message | Ada maklumat yang tiada atau tidak pasti yang boleh mengubah keputusan ini. | Some information is missing or uncertain and could change this result. |
+| Next step | Tanya klinik sama ada anda perlu disaring. Keputusan ini tidak menolak kemungkinan diabetes. | Ask a clinic whether you should be screened. This result does not rule out diabetes. |
+
+- Any other level and incomplete: the normal heading, with this note below it: "Keputusan ini mungkin tidak lengkap kerana ada maklumat yang tiada atau tidak pasti. Beritahu klinik tentang perkara ini." / "This result may be incomplete because some information is missing or uncertain. Tell the clinic about these items."
+
 ## People who already have diabetes, or are under 18
 
 - Q1 = Yes: after step 2 the app goes straight to the "already diagnosed" result. No screening result and no report.

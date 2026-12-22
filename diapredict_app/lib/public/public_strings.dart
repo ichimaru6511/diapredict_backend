@@ -59,10 +59,7 @@ class Txt {
   static const male = Tx('Lelaki', 'Male');
   static const heightCm = Tx('Tinggi (cm)', 'Height (cm)');
   static const weightKg = Tx('Berat (kg)', 'Weight (kg)');
-  static const waistLabel = Tx(
-    'Lilitan pinggang (cm)',
-    'Waist (cm)',
-  );
+  static const waistLabel = Tx('Lilitan pinggang (cm)', 'Waist (cm)');
   static const waistHelp = Tx(
     'Pilihan. Ukur keliling pinggang, jika ada pita pengukur.',
     'Optional. Measure around your waist, if you have a tape.',
@@ -396,12 +393,24 @@ class Txt {
     ),
   };
 
-  static const incompleteNoCriteria = Tx(
-    'Keputusan ini mungkin tidak lengkap kerana ada maklumat yang tiada atau '
-        'tidak pasti. Tanya klinik sama ada anda perlu disaring.',
-    'This result may be incomplete because some information is missing or '
-        'uncertain. Ask a clinic whether you should be screened.',
+  // "No criteria" with missing or uncertain answers: its own heading,
+  // message and next step (instead of the separate incomplete note).
+  static const incompleteTitle = Tx(
+    'Keputusan saringan belum lengkap',
+    'Screening result is incomplete',
   );
+  static const incompleteResultMessage = Tx(
+    'Ada maklumat yang tiada atau tidak pasti yang boleh mengubah '
+        'keputusan ini.',
+    'Some information is missing or uncertain and could change this result.',
+  );
+  static const incompleteNextStep = Tx(
+    'Tanya klinik sama ada anda perlu disaring. Keputusan ini tidak menolak '
+        'kemungkinan diabetes.',
+    'Ask a clinic whether you should be screened. This result does not rule '
+        'out diabetes.',
+  );
+  // The note shown under the card for the other levels.
   static const incompleteOther = Tx(
     'Keputusan ini mungkin tidak lengkap kerana ada maklumat yang tiada atau '
         'tidak pasti. Beritahu klinik tentang perkara ini.',
@@ -571,7 +580,9 @@ class Txt {
     ...levelTitles.values,
     ...levelMessages.values,
     ...levelNextSteps.values,
-    incompleteNoCriteria,
+    incompleteTitle,
+    incompleteResultMessage,
+    incompleteNextStep,
     incompleteOther,
     reportTitle,
     reportHeading,
@@ -641,7 +652,27 @@ String chipText(Tx label, Lang lang) {
   return text.replaceFirst(RegExp(r'\s*\([^)]*\)$'), '');
 }
 
-// Incomplete message: different wording for noCriteria.
-Tx incompleteMessage(ScreeningLevel level) => level == ScreeningLevel.noCriteria
-    ? Txt.incompleteNoCriteria
-    : Txt.incompleteOther;
+// Texts for the result card and report. Only "no criteria" with missing
+// or uncertain answers is worded differently; the level stays the same.
+bool showsIncompleteResult(ScreeningLevel level, bool isIncomplete) =>
+    level == ScreeningLevel.noCriteria && isIncomplete;
+
+Tx levelTitle(ScreeningLevel level, bool isIncomplete) =>
+    showsIncompleteResult(level, isIncomplete)
+    ? Txt.incompleteTitle
+    : Txt.levelTitles[level]!;
+
+Tx levelMessage(ScreeningLevel level, bool isIncomplete) =>
+    showsIncompleteResult(level, isIncomplete)
+    ? Txt.incompleteResultMessage
+    : Txt.levelMessages[level]!;
+
+Tx levelNextStep(ScreeningLevel level, bool isIncomplete) =>
+    showsIncompleteResult(level, isIncomplete)
+    ? Txt.incompleteNextStep
+    : Txt.levelNextSteps[level]!;
+
+// The separate incomplete note: only for the other levels, so the
+// "incomplete" message is never shown twice.
+bool showsIncompleteNote(ScreeningLevel level, bool isIncomplete) =>
+    isIncomplete && !showsIncompleteResult(level, isIncomplete);

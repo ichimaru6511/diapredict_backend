@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../theme/app_theme.dart';
 import '../utils/patient_labels.dart'; // dobToText, formatDob (same as Add Patient)
@@ -35,6 +36,9 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
   final _formKey = GlobalKey<FormState>();
   final _scroll = ScrollController();
   final _dobFieldKey = GlobalKey<FormFieldState<String>>();
+  // One key per question, so Next can scroll to the whole question
+  // (its text is above the answer buttons).
+  final Map<String, GlobalKey> _questionKeys = {};
 
   // Answers. They live here, so going back and forth (and switching
   // language) keeps them.
@@ -119,7 +123,8 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
   // Calendar picker: no future dates, nothing more than 120 years ago.
   // Calendar only: typing is turned off, because typed dates would use
   // mm/dd/yyyy. It opens on the year list, the quickest way to a birth year.
-  // Month names stay in English (no localisation package).
+  // Month and day names follow the self-check language (BM or EN). The
+  // translation is applied only around this picker, not the whole app.
   Future<void> _pickDob() async {
     final today = _today();
     final picked = await showDatePicker(
@@ -132,6 +137,14 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
       helpText: Txt.pickerHelp.of(_lang),
       cancelText: Txt.pickerCancel.of(_lang),
       confirmText: Txt.pickerConfirm.of(_lang),
+      builder: (context, child) => Localizations.override(
+        context: context,
+        locale: _lang == Lang.bm
+            ? const Locale('ms')
+            : const Locale('en', 'GB'),
+        delegates: GlobalMaterialLocalizations.delegates,
+        child: child,
+      ),
     );
     if (picked == null) return;
     setState(() {
@@ -165,13 +178,20 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
 
   // "Next": check only this step. If something is missing, stay here and
   // scroll to the first missing item (its error is shown under it).
+  // For a question the whole question is scrolled to the top, so its text
+  // is seen first, then the buttons and the error.
   void _next() {
     final invalid = _formKey.currentState!.validateGranularly();
     if (invalid.isNotEmpty) {
       setState(() => _showErrors = true);
+      final first = invalid.first;
+      final key = first.widget.key;
+      final question = key is ValueKey<String>
+          ? _questionKeys[key.value]?.currentContext
+          : null;
       Scrollable.ensureVisible(
-        invalid.first.context,
-        alignment: 0.1,
+        question ?? first.context,
+        alignment: question != null ? 0 : 0.1,
         duration: const Duration(milliseconds: 300),
       );
       return;
@@ -375,6 +395,7 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
   Widget _questionItem(Question q) {
     final help = Txt.help[q.id];
     return Padding(
+      key: _questionKeys.putIfAbsent(q.id, GlobalKey.new),
       padding: const EdgeInsets.symmetric(vertical: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

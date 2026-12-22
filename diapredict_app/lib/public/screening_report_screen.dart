@@ -35,6 +35,7 @@ class ScreeningReportScreen extends StatelessWidget {
       valueListenable: publicLang,
       builder: (context, lang, _) {
         final uncertain = s.uncertain;
+        final incomplete = s.outcome.isIncomplete;
         return Scaffold(
           backgroundColor: AppColors.background,
           appBar: AppBar(
@@ -126,19 +127,17 @@ class ScreeningReportScreen extends StatelessWidget {
                         divider,
                         _SectionTitle(Txt.screeningRecommendation.of(lang)),
                         Text(
-                          Txt.levelTitles[s.level]!.of(lang),
+                          levelTitle(s.level, incomplete).of(lang),
                           style: _body.copyWith(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          Txt.levelNextSteps[s.level]!.of(lang),
+                          levelNextStep(s.level, incomplete).of(lang),
                           style: _body,
                         ),
-                        if (s.outcome.isIncomplete) ...[
+                        if (showsIncompleteNote(s.level, incomplete)) ...[
                           const SizedBox(height: 8),
-                          IncompleteNote(
-                            text: incompleteMessage(s.level).of(lang),
-                          ),
+                          IncompleteNote(text: Txt.incompleteOther.of(lang)),
                         ],
                         divider,
                         Text(Txt.disclaimer.of(lang), style: _small),

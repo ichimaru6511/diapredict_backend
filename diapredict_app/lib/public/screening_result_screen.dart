@@ -42,6 +42,7 @@ class ScreeningResultScreen extends StatelessWidget {
       valueListenable: publicLang,
       builder: (context, lang, _) {
         final level = summary.level;
+        final incomplete = summary.outcome.isIncomplete;
         final uncertain = summary.uncertain;
         return Scaffold(
           backgroundColor: AppColors.background,
@@ -55,10 +56,14 @@ class ScreeningResultScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _RecommendationCard(level: level, lang: lang),
-                  if (summary.outcome.isIncomplete) ...[
+                  _RecommendationCard(
+                    level: level,
+                    isIncomplete: incomplete,
+                    lang: lang,
+                  ),
+                  if (showsIncompleteNote(level, incomplete)) ...[
                     const SizedBox(height: 8),
-                    IncompleteNote(text: incompleteMessage(level).of(lang)),
+                    IncompleteNote(text: Txt.incompleteOther.of(lang)),
                   ],
                   if (!_notApplicable) ...[
                     const SizedBox(height: 20),
@@ -91,7 +96,10 @@ class ScreeningResultScreen extends StatelessWidget {
                   const SizedBox(height: 20),
                   Text(Txt.nextStep.of(lang), style: AppText.sectionTitle),
                   const SizedBox(height: 6),
-                  Text(Txt.levelNextSteps[level]!.of(lang), style: _bodyText),
+                  Text(
+                    levelNextStep(level, incomplete).of(lang),
+                    style: _bodyText,
+                  ),
                   if (level == ScreeningLevel.hasSymptoms) ...[
                     const SizedBox(height: 12),
                     _UrgentLine(text: Txt.veryUnwell.of(lang)),
@@ -150,9 +158,14 @@ const TextStyle _smallMuted = TextStyle(
 //    Never green, so no result looks like "all clear".
 class _RecommendationCard extends StatelessWidget {
   final ScreeningLevel level;
+  final bool isIncomplete; // changes only the text, not the colour
   final Lang lang;
 
-  const _RecommendationCard({required this.level, required this.lang});
+  const _RecommendationCard({
+    required this.level,
+    required this.isIncomplete,
+    required this.lang,
+  });
 
   bool get _isAmber =>
       level == ScreeningLevel.hasSymptoms ||
@@ -197,7 +210,7 @@ class _RecommendationCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  Txt.levelTitles[level]!.of(lang),
+                  levelTitle(level, isIncomplete).of(lang),
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
@@ -205,7 +218,10 @@ class _RecommendationCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text(Txt.levelMessages[level]!.of(lang), style: _bodyText),
+                Text(
+                  levelMessage(level, isIncomplete).of(lang),
+                  style: _bodyText,
+                ),
               ],
             ),
           ),
