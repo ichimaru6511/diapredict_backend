@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../utils/patient_labels.dart'; // dobToText, formatDob (same as Add Patient)
 import 'calculate_age.dart';
+import 'language_switch.dart';
+import 'public_strings.dart';
+import 'screening_answers.dart';
 import 'screening_result_screen.dart';
 import 'screening_rules.dart';
 import 'screening_summary.dart';
@@ -21,18 +24,20 @@ class PublicScreeningScreen extends StatefulWidget {
 
 class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
   static const int _stepCount = 4;
-  static const List<String> _titles = [
-    'About you',
-    'Health history',
-    'Symptoms',
-    'Risk factors',
-  ];
+
+  // Allowed number ranges: (min, max). Used by the check and its message.
+  static const _ranges = {
+    'height': (100, 250),
+    'weight': (20, 300),
+    'waist': (40, 200),
+  };
 
   final _formKey = GlobalKey<FormState>();
   final _scroll = ScrollController();
   final _dobFieldKey = GlobalKey<FormFieldState<String>>();
 
-  // Answers. They live here, so going back and forth keeps them.
+  // Answers. They live here, so going back and forth (and switching
+  // language) keeps them.
   final _name = TextEditingController();
   final _dobText = TextEditingController(); // shows dd/mm/yyyy
   final _height = TextEditingController();
@@ -40,9 +45,12 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
   final _waist = TextEditingController();
   DateTime? _dob;
   Sex? _sex;
-  final Map<String, bool> _answers = {};
+  final Map<String, Answer> _answers = {}; // by question id
 
   int _step = 0; // 0 = step 1 ... 3 = step 4
+
+  // current language (the whole screen is redrawn when it changes)
+  Lang get _lang => publicLang.value;
 
   @override
   void dispose() {
@@ -59,18 +67,7 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
 
   // Women-only questions are shown only when "Female" is selected.
   List<Question> _visible(List<Question> questions) {
-    return questions.where((q) => !q.womenOnly || _sex == Sex.female).toList();
-  }
-
-  String? _checkNumber(String? text, double min, double max,
-      {bool optional = false}) {
-    final value = (text ?? '').trim();
-    if (value.isEmpty) return optional ? null : 'Required';
-    final number = double.tryParse(value);
-    if (number == null || number < min || number > max) {
-      return 'Enter ${min.toInt()} to ${max.toInt()}';
-    }
-    return null;
+    return questions.where((q) => appliesTo(q, _sex ?? Sex.female)).toList();
   }
 
   // Today's date without the time, so the picker limits are whole days.
@@ -79,7 +76,45 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
     return DateTime(now.year, now.month, now.day);
   }
 
+  // Validators return an error CODE, not text. The text is looked up in
+  // the current language when the error is drawn, so an error already on
+  // screen changes language too.
+  String? _checkNumber(String? text, String code, {bool optional = false}) {
+    final value = (text ?? '').trim();
+    if (value.isEmpty) return optional ? null : code;
+    final number = double.tryParse(value);
+    final (min, max) = _ranges[code]!;
+    if (number == null || number < min || number > max) return code;
+    return null;
+  }
+
+  // Error code -> text in the current language.
+  Tx _errorMessage(String code) {
+    final range = _ranges[code];
+    if (range != null) return Txt.enterRange(range.$1, range.$2);
+    switch (code) {
+      case 'name':
+        return Txt.nameRequired;
+      case 'dob':
+        return Txt.dobRequired;
+      case 'sex':
+        return Txt.sexRequired;
+      default:
+        return Txt.chooseAnswer;
+    }
+  }
+
+  Widget _errorWidget(String code) {
+    return Text(
+      _errorMessage(code).of(_lang),
+      style: const TextStyle(color: AppColors.danger, fontSize: 13),
+    );
+  }
+
   // Calendar picker: no future dates, nothing more than 120 years ago.
+  // Calendar only: typing is turned off, because typed dates would use
+  // mm/dd/yyyy. It opens on the year list, the quickest way to a birth year.
+  // Month names stay in English (no localisation package).
   Future<void> _pickDob() async {
     final today = _today();
     final picked = await showDatePicker(
@@ -87,7 +122,11 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
       initialDate: _dob ?? DateTime(today.year - 40),
       firstDate: DateTime(today.year - 120, today.month, today.day),
       lastDate: today,
-      helpText: 'Date of Birth',
+      initialEntryMode: DatePickerEntryMode.calendarOnly,
+      initialDatePickerMode: DatePickerMode.year,
+      helpText: Txt.pickerHelp.of(_lang),
+      cancelText: Txt.pickerCancel.of(_lang),
+      confirmText: Txt.pickerConfirm.of(_lang),
     );
     if (picked == null) return;
     setState(() {
@@ -99,6 +138,16 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
   }
 
   // ---------- Moving between steps ----------
+
+  // Under 18: after step 1 go straight to the result.
+  // Q1 = Yes (already diagnosed): after step 2 go straight to the result.
+  bool get _resultIsNext {
+    final under18 = _dob != null && calculateAge(_dob!, _today()) < adultAge;
+    final diagnosed = _answers[diagnosedId] == Answer.yes;
+    return _step == _stepCount - 1 ||
+        (_step == 0 && under18) ||
+        (_step == 1 && diagnosed);
+  }
 
   void _goToStep(int step) {
     setState(() => _step = step);
@@ -118,10 +167,10 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
       );
       return;
     }
-    if (_step < _stepCount - 1) {
-      _goToStep(_step + 1);
-    } else {
+    if (_resultIsNext) {
       _showResult();
+    } else {
+      _goToStep(_step + 1);
     }
   }
 
@@ -129,38 +178,22 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
 
   void _showResult() {
     final today = _today();
-    final age = calculateAge(_dob!, today);
-    final height = double.parse(_height.text.trim());
-    final weight = double.parse(_weight.text.trim());
-    final waist = double.tryParse(_waist.text.trim());
-
-    final result = checkScreening(
-      age: age,
-      sex: _sex!,
-      heightCm: height,
-      weightKg: weight,
-      waistCm: waist,
-      answers: _answers,
-    );
-
     // Summary for the result and report pages. Only kept in memory.
     final summary = ScreeningSummary(
       name: _name.text.trim(),
       dob: _dob!,
-      age: age,
+      age: calculateAge(_dob!, today),
       screeningDate: today,
       sex: _sex!,
-      heightCm: height,
-      weightKg: weight,
-      waistCm: waist,
-      // ids answered "Yes"; women-only ids are ignored for men later
-      yesIds: _answers.keys.where((id) => _answers[id] == true).toSet(),
+      heightCm: double.parse(_height.text.trim()),
+      weightKg: double.parse(_weight.text.trim()),
+      waistCm: double.tryParse(_waist.text.trim()),
+      answers: Map.of(_answers), // a copy
     );
-
+    // Back on the result page returns here, with all answers kept.
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) =>
-            ScreeningResultScreen(result: result, summary: summary),
+        builder: (_) => ScreeningResultScreen(summary: summary),
       ),
     );
   }
@@ -189,65 +222,118 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
   }
 
   // Number box. The rounded border comes from the app theme.
-  Widget _numberField(TextEditingController controller, String label,
-      IconData icon, String? Function(String?) validator,
-      {String? helper}) {
+  Widget _numberField(
+    TextEditingController controller,
+    Tx label,
+    IconData icon,
+    String code, {
+    Tx? helper,
+    bool optional = false,
+  }) {
     return TextFormField(
       controller: controller,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       decoration: InputDecoration(
-        labelText: label,
+        labelText: label.of(_lang),
         prefixIcon: Icon(icon),
-        helperText: helper,
+        helperText: helper?.of(_lang),
         helperMaxLines: 3,
-        errorMaxLines: 2,
       ),
-      validator: validator,
+      validator: (t) => _checkNumber(t, code, optional: optional),
+      errorBuilder: (context, code) => _errorWidget(code),
     );
   }
 
-  // A row of equal-width choice buttons (Female/Male or Yes/No).
-  // It is a FormField, so the Form can show "please choose" under it
-  // just like a text box.
+  // True when every label fits on one line in equal-width buttons.
+  // More than 3 answers always get one full-width button per row.
+  bool _fitsInRow(List<String> labels, double width, bool compact) {
+    if (labels.length > 3) return false;
+    final gap = compact ? _ChoiceButton.compactGap : _ChoiceButton.gap;
+    final buttonWidth = (width - gap * (labels.length - 1)) / labels.length;
+    final extraWidth = compact
+        ? _ChoiceButton.compactExtraWidth
+        : _ChoiceButton.extraWidth;
+    final style = _ChoiceButton.measureStyle(context, compact);
+    for (final label in labels) {
+      final painter = TextPainter(
+        text: TextSpan(text: label, style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final textWidth = painter.width;
+      painter.dispose();
+      if (textWidth + extraWidth > buttonWidth) return false;
+    }
+    return true;
+  }
+
+  // Answer buttons for one question (or Female/Male). It is a FormField,
+  // so the Form can show "please choose" under it like a text box.
+  // Nothing is preselected. compact = the three standard answers
+  // (smaller buttons without a check icon, so they fit in one row).
   Widget _choiceField<T>({
     required Key key,
     required T? value,
-    required Map<String, T> options, // button label -> value
-    required String errorText,
+    required List<T> options,
+    required String Function(T) label,
+    required String errorCode,
     required ValueChanged<T> onChanged,
+    bool compact = false,
   }) {
     return FormField<T>(
       key: key,
       initialValue: value,
       // after a tap the error disappears straight away
       autovalidateMode: AutovalidateMode.onUserInteraction,
-      validator: (v) => v == null ? errorText : null,
+      validator: (v) => v == null ? errorCode : null,
       builder: (field) {
-        final buttons = <Widget>[];
-        options.forEach((label, optionValue) {
-          if (buttons.isNotEmpty) buttons.add(const SizedBox(width: 12));
-          buttons.add(Expanded(
-            child: _ChoiceButton(
-              label: label,
-              selected: field.value == optionValue,
-              onTap: () {
-                field.didChange(optionValue);
-                onChanged(optionValue);
+        Widget button(T option) => _ChoiceButton(
+          label: label(option),
+          selected: field.value == option,
+          compact: compact,
+          onTap: () {
+            field.didChange(option);
+            onChanged(option);
+          },
+        );
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final labels = options.map(label).toList();
+                if (_fitsInRow(labels, constraints.maxWidth, compact)) {
+                  // side by side, equal width
+                  final gap = compact
+                      ? _ChoiceButton.compactGap
+                      : _ChoiceButton.gap;
+                  return Row(
+                    children: [
+                      for (var i = 0; i < options.length; i++) ...[
+                        if (i > 0) SizedBox(width: gap),
+                        Expanded(child: button(options[i])),
+                      ],
+                    ],
+                  );
+                }
+                // one full-width button per row
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < options.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 8),
+                      button(options[i]),
+                    ],
+                  ],
+                );
               },
             ),
-          ));
-        });
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: buttons),
             if (field.hasError)
               Padding(
                 padding: const EdgeInsets.only(top: 6, left: 4),
-                child: Text(
-                  field.errorText!,
-                  style: const TextStyle(color: AppColors.danger, fontSize: 13),
-                ),
+                child: _errorWidget(field.errorText!),
               ),
           ],
         );
@@ -255,21 +341,52 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
     );
   }
 
-  // One question with Yes/No buttons under it.
+  // Q17: the medicine list and its note, always shown.
+  Widget _medicineList() {
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final (name, examples) in Txt.medicines)
+            Text(
+              examples.isEmpty
+                  ? '• ${name.of(_lang)}'
+                  : '• ${name.of(_lang)}: $examples',
+              style: AppText.helper,
+            ),
+          const SizedBox(height: 6),
+          Text(Txt.medicinesNote.of(_lang), style: AppText.helper),
+        ],
+      ),
+    );
+  }
+
+  // One question: text, help text, then the answer buttons.
   Widget _questionItem(Question q) {
+    final help = Txt.help[q.id];
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(q.text, style: AppText.fieldValue),
+          Text(questionText(q.id, _sex!).of(_lang), style: AppText.fieldValue),
+          if (help != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(help.of(_lang), style: AppText.helper),
+            ),
+          if (q.id == 'medicines') _medicineList(), // Q17
           const SizedBox(height: 10),
-          _choiceField<bool>(
+          _choiceField<Answer>(
             key: ValueKey(q.id), // keeps each question's state separate
             value: _answers[q.id],
-            options: const {'Yes': true, 'No': false},
-            errorText: 'Please answer this question',
-            onChanged: (v) => setState(() => _answers[q.id] = v),
+            options: answerOptions(q.id),
+            label: (a) => answerText(q.id, a).of(_lang),
+            errorCode: 'answer',
+            onChanged: (a) => setState(() => _answers[q.id] = a),
+            // Ya / Tidak / Tidak pasti: compact, so they fit in one row
+            compact: answerOptions(q.id).length == 3,
           ),
         ],
       ),
@@ -283,14 +400,15 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Step ${_step + 1} of $_stepCount', style: AppText.fieldLabel),
+          Text(Txt.stepOf(_step + 1).of(_lang), style: AppText.fieldLabel),
           const SizedBox(height: 4),
-          Text(_titles[_step],
-              style: Theme.of(context).textTheme.titleLarge),
+          Text(
+            Txt.stepTitles[_step].of(_lang),
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
           if (_step == 2) ...[
             const SizedBox(height: 4),
-            const Text('Answer based on how you feel recently',
-                style: AppText.helper),
+            Text(Txt.symptomsSubtitle.of(_lang), style: AppText.helper),
           ],
           const SizedBox(height: 12),
           ClipRRect(
@@ -312,28 +430,26 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
     return Card(
       color: const Color(0xFFD7EDDF), // light green
       margin: const EdgeInsets.only(bottom: 16),
-      child: const Padding(
-        padding: EdgeInsets.all(16),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(Icons.info_outline, color: AppColors.primary),
-            SizedBox(width: 12),
+            const Icon(Icons.info_outline, color: AppColors.primary),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Find out whether a diabetes blood test is recommended for '
-                    'you. This is not a diagnosis. Your answers are not saved.',
-                    style: TextStyle(height: 1.35, color: AppColors.textPrimary),
+                    Txt.intro.of(_lang),
+                    style: const TextStyle(
+                      height: 1.35,
+                      color: AppColors.textPrimary,
+                    ),
                   ),
-                  SizedBox(height: 8),
-                  Text(
-                    'If you are pregnant, please ask your antenatal clinic '
-                    'instead.',
-                    style: AppText.helper,
-                  ),
+                  const SizedBox(height: 8),
+                  Text(Txt.pregnantNote.of(_lang), style: AppText.helper),
                 ],
               ),
             ),
@@ -347,81 +463,101 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
 
   // Step 1: personal details and body measurements
   Widget _aboutYouStep() {
-    final height = _numberField(_height, 'Height (cm)', Icons.height,
-        (t) => _checkNumber(t, 100, 250));
-    final weight = _numberField(_weight, 'Weight (kg)',
-        Icons.monitor_weight_outlined, (t) => _checkNumber(t, 20, 300));
+    final height = _numberField(_height, Txt.heightCm, Icons.height, 'height');
+    final weight = _numberField(
+      _weight,
+      Txt.weightKg,
+      Icons.monitor_weight_outlined,
+      'weight',
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _infoCard(),
-        _whiteCard(title: 'Personal details', children: [
-          // full name (optional, spaces trimmed when used)
-          TextFormField(
-            controller: _name,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(
-              labelText: 'Full name (optional)',
-              prefixIcon: Icon(Icons.person_outline),
+        _whiteCard(
+          title: Txt.personalDetails.of(_lang),
+          children: [
+            // full name (required, spaces trimmed)
+            TextFormField(
+              controller: _name,
+              textCapitalization: TextCapitalization.words,
+              decoration: InputDecoration(
+                labelText: Txt.fullName.of(_lang),
+                prefixIcon: const Icon(Icons.person_outline),
+              ),
+              validator: (text) => (text ?? '').trim().isEmpty ? 'name' : null,
+              errorBuilder: (context, code) => _errorWidget(code),
             ),
-          ),
-          const SizedBox(height: 16),
-          // date of birth (picked from a calendar, like Add Patient)
-          TextFormField(
-            key: _dobFieldKey,
-            controller: _dobText,
-            readOnly: true,
-            onTap: _pickDob,
-            decoration: InputDecoration(
-              labelText: 'Date of Birth',
-              prefixIcon: const Icon(Icons.cake_outlined),
-              suffixIcon: const Icon(Icons.calendar_month_outlined),
-              helperText: _dob == null
-                  ? null
-                  : 'Age: ${calculateAge(_dob!, _today())} years (calculated)',
+            const SizedBox(height: 16),
+            // date of birth (picked from a calendar, like Add Patient)
+            TextFormField(
+              key: _dobFieldKey,
+              controller: _dobText,
+              readOnly: true,
+              onTap: _pickDob,
+              decoration: InputDecoration(
+                labelText: Txt.dateOfBirth.of(_lang),
+                prefixIcon: const Icon(Icons.cake_outlined),
+                suffixIcon: const Icon(Icons.calendar_month_outlined),
+                helperText: _dob == null
+                    ? null
+                    : Txt.ageCalculated(
+                        calculateAge(_dob!, _today()),
+                      ).of(_lang),
+              ),
+              validator: (_) => _dob == null ? 'dob' : null,
+              errorBuilder: (context, code) => _errorWidget(code),
             ),
-            validator: (_) {
-              if (_dob == null) return 'Please select your date of birth';
-              return null;
-            },
-          ),
-          const SizedBox(height: 16),
-          const Text('Sex', style: AppText.fieldLabel),
-          const SizedBox(height: 8),
-          _choiceField<Sex>(
-            key: const ValueKey('sex'),
-            value: _sex,
-            options: const {'Female': Sex.female, 'Male': Sex.male},
-            errorText: 'Please select your sex',
-            onChanged: (v) => setState(() => _sex = v),
-          ),
-        ]),
-        _whiteCard(title: 'Body measurements', children: [
-          // Height and weight side by side only if there is room.
-          // On a small phone or with large text they are stacked.
-          LayoutBuilder(builder: (context, constraints) {
-            final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
-            final sideBySide = constraints.maxWidth >= 320 * textScale;
-            if (sideBySide) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: height),
-                  const SizedBox(width: 12),
-                  Expanded(child: weight),
-                ],
-              );
-            }
-            return Column(
-              children: [height, const SizedBox(height: 16), weight],
-            );
-          }),
-          const SizedBox(height: 16),
-          _numberField(_waist, 'Waist (cm), optional', Icons.straighten,
-              (t) => _checkNumber(t, 40, 200, optional: true),
-              helper: 'Measure around your waist, if you have a tape'),
-        ]),
+            const SizedBox(height: 16),
+            Text(Txt.sex.of(_lang), style: AppText.fieldLabel),
+            const SizedBox(height: 8),
+            _choiceField<Sex>(
+              key: const ValueKey('sex'),
+              value: _sex,
+              options: const [Sex.female, Sex.male],
+              label: (s) => (s == Sex.female ? Txt.female : Txt.male).of(_lang),
+              errorCode: 'sex',
+              onChanged: (v) => setState(() => _sex = v),
+            ),
+          ],
+        ),
+        _whiteCard(
+          title: Txt.bodyMeasurements.of(_lang),
+          children: [
+            // Height and weight side by side only if there is room.
+            // On a small phone or with large text they are stacked.
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final textScale =
+                    MediaQuery.textScalerOf(context).scale(16) / 16;
+                final sideBySide = constraints.maxWidth >= 320 * textScale;
+                if (sideBySide) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: height),
+                      const SizedBox(width: 12),
+                      Expanded(child: weight),
+                    ],
+                  );
+                }
+                return Column(
+                  children: [height, const SizedBox(height: 16), weight],
+                );
+              },
+            ),
+            const SizedBox(height: 16),
+            _numberField(
+              _waist,
+              Txt.waistOptional,
+              Icons.straighten,
+              'waist',
+              helper: Txt.waistHelp,
+              optional: true,
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -436,7 +572,8 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
     return Card(
       color: AppColors.surface,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        // 12 (not 16) at the sides, so three answers fit on a 320 px phone
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: items,
@@ -460,7 +597,6 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
 
   // Fixed bottom bar: Back (not on step 1) and Next / See my result.
   Widget _bottomBar() {
-    final isLast = _step == _stepCount - 1;
     return Container(
       decoration: const BoxDecoration(
         color: AppColors.surface,
@@ -481,7 +617,10 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
                       foregroundColor: AppColors.primary,
                       side: const BorderSide(color: AppColors.primary),
                     ),
-                    child: const Text('Back', textAlign: TextAlign.center),
+                    child: Text(
+                      Txt.back.of(_lang),
+                      textAlign: TextAlign.center,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -493,8 +632,10 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
                     backgroundColor: AppColors.primary,
                     foregroundColor: Colors.white,
                   ),
-                  child: Text(isLast ? 'See my result' : 'Next',
-                      textAlign: TextAlign.center),
+                  child: Text(
+                    (_resultIsNext ? Txt.seeResult : Txt.next).of(_lang),
+                    textAlign: TextAlign.center,
+                  ),
                 ),
               ),
             ],
@@ -506,51 +647,92 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Phone back button: go to the previous step.
-    // On step 1 it is allowed to leave the self-check.
-    return PopScope(
-      canPop: _step == 0,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _back();
-      },
-      child: Scaffold(
-        appBar: AppBar(title: const Text('Diabetes Self-Check')),
-        bottomNavigationBar: _bottomBar(),
-        body: SafeArea(
-          child: Form(
-            key: _formKey,
-            // Not a ListView: a ListView can skip validating off-screen fields.
-            child: SingleChildScrollView(
-              controller: _scroll,
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _stepHeader(),
-                  _currentStep(),
-                ],
+    // Redraw when the language changes. The State, controllers and
+    // form fields stay the same, so nothing typed or chosen is lost.
+    return ValueListenableBuilder<Lang>(
+      valueListenable: publicLang,
+      builder: (context, lang, _) {
+        // Phone back button: go to the previous step.
+        // On step 1 it is allowed to leave the self-check.
+        return PopScope(
+          canPop: _step == 0,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _back();
+          },
+          child: Scaffold(
+            appBar: AppBar(
+              title: PublicAppBarTitle(Txt.appTitle.of(lang)),
+              actions: const [LanguageSwitch()],
+            ),
+            bottomNavigationBar: _bottomBar(),
+            body: SafeArea(
+              child: Form(
+                key: _formKey,
+                // Not a ListView: a ListView can skip validating
+                // off-screen fields.
+                child: SingleChildScrollView(
+                  controller: _scroll,
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [_stepHeader(), _currentStep()],
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
 
-// One equal-width choice button. Colours are set here on purpose, so they
-// do not change with the phone's dark mode.
+// One answer button. Colours are set here on purpose, so they do not
+// change with the phone's dark mode.
 //   selected:     solid green, white text, check icon
 //   not selected: white, dark text, green outline
+// compact (the three standard answers): no check icon and less side
+// padding, so all three fit in one row. Selected is then shown by the
+// solid fill and bold text, and told to screen readers.
 class _ChoiceButton extends StatelessWidget {
+  static const double gap = 12; // space between buttons in a row
+  static const double compactGap = 6;
+  static const TextStyle textStyle = TextStyle(
+    fontSize: 15,
+    fontWeight: FontWeight.w600,
+  );
+  // padding + border + check icon, used to decide if a label fits
+  static const double extraWidth = 48;
+  // compact: padding (2 + 2) + border (1.5 + 1.5) + a little spare
+  static const double compactExtraWidth = 9;
+
+  static TextStyle compactStyle(bool selected) => TextStyle(
+    fontSize: 14,
+    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+  );
+
+  // The style the button really draws with (the theme's button text
+  // plus ours), so the fit check measures the same text. Bold is used
+  // for compact buttons because it is the widest.
+  static TextStyle measureStyle(BuildContext context, bool compact) {
+    final theme = Theme.of(context);
+    final base =
+        theme.outlinedButtonTheme.style?.textStyle?.resolve({}) ??
+        theme.textTheme.labelLarge ??
+        const TextStyle();
+    return base.merge(compact ? compactStyle(true) : textStyle);
+  }
+
   final String label;
   final bool selected;
+  final bool compact;
   final VoidCallback onTap;
 
   const _ChoiceButton({
     required this.label,
     required this.selected,
     required this.onTap,
+    this.compact = false,
   });
 
   @override
@@ -562,18 +744,37 @@ class _ChoiceButton extends StatelessWidget {
         foregroundColor: selected ? Colors.white : AppColors.textPrimary,
         side: const BorderSide(color: AppColors.primary, width: 1.5),
         minimumSize: const Size(0, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 2 : 8,
+          vertical: 10,
+        ),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          if (selected) ...[
-            const Icon(Icons.check, size: 20, color: Colors.white),
-            const SizedBox(width: 6),
-          ],
-          Flexible(child: Text(label, textAlign: TextAlign.center)),
-        ],
-      ),
+      child: compact
+          // "selected" is part of the button for screen readers
+          ? Semantics(
+              selected: selected,
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: compactStyle(selected),
+              ),
+            )
+          : Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (selected) ...[
+                  const Icon(Icons.check, size: 20, color: Colors.white),
+                  const SizedBox(width: 6),
+                ],
+                Flexible(
+                  child: Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: textStyle,
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }

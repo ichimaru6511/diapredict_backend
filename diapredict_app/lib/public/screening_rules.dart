@@ -16,50 +16,48 @@ const double waistLimitMen = 90.0; // cm
 enum Sex { female, male }
 
 // ---------- Questions ----------
+// Only ids here. The question text (BM and EN) is in public_strings.dart.
+// Source of the questions: docs/public_questionnaire.md
 class Question {
   final String id;
-  final String text;
   final bool womenOnly;
 
-  const Question(this.id, this.text, {this.womenOnly = false});
+  const Question(this.id, {this.womenOnly = false});
 }
 
 const String diagnosedId = 'diagnosed';
 const String prediabetesId = 'prediabetes';
 const String gdmId = 'gdm';
 
+// Step 2: Q1-Q3
 const List<Question> historyQuestions = [
-  Question(diagnosedId, 'Has a doctor ever told you that you have diabetes?'),
-  Question(prediabetesId, 'Have you ever been told you have prediabetes?'),
-  Question(gdmId, 'Did you ever have diabetes during a pregnancy?',
-      womenOnly: true),
+  Question(diagnosedId), // Q1, not a criterion
+  Question(prediabetesId), // Q2, Table 2-1 C
+  Question(gdmId, womenOnly: true), // Q3, Table 2-1 A
 ];
 
-// CPG Section 2.2: symptoms suggestive of T2DM
+// Step 3: Q4-Q10, CPG Section 2.2: symptoms suggestive of T2DM
 const List<Question> symptomQuestions = [
-  Question('frequent_urination', 'Do you pass urine more often than usual?'),
-  Question('night_urination', 'Do you often wake at night to pass urine?'),
-  Question('thirst', 'Are you unusually thirsty?'),
-  Question('hunger', 'Are you unusually hungry?'),
-  Question('weight_loss', 'Have you lost weight without trying?'),
-  Question('fatigue', 'Do you feel unusually tired or weak?'),
-  Question('genital_itch', 'Do you have itching or soreness of the genitals?'),
+  Question('frequent_urination'),
+  Question('night_urination'),
+  Question('thirst'),
+  Question('hunger'),
+  Question('weight_loss'),
+  Question('fatigue'),
+  Question('genital_itch'),
 ];
 
-// CPG Table 2-1, part B: risk factors that count when overweight
+// Step 4: Q11-Q18, CPG Table 2-1, part B: risk factors that count
+// when overweight
 const List<Question> riskFactorQuestions = [
-  Question('family', 'Does a parent, brother, sister or child have diabetes?'),
-  Question('hypertension',
-      'Do you have high blood pressure, or take medicine for it?'),
-  Question('cvd', 'Have you ever had heart disease or a stroke?'),
-  Question('inactive', 'Are you physically inactive, or sitting most of the day?'),
-  Question('insulin_resistance',
-      'Do you have dark, thick skin on the neck or armpits, or PCOS?'),
-  Question('medicines',
-      'Do you take any of these long term: steroids, HIV medicine, '
-      'antipsychotics, thiazide diuretics, beta blockers or statins?'),
-  Question('big_baby', 'Have you given birth to a baby of 4 kg or more?',
-      womenOnly: true),
+  Question('family'),
+  Question('hypertension'),
+  Question('cvd'),
+  Question('inactive'),
+  Question('skin_patches'),
+  Question('pcos', womenOnly: true),
+  Question('medicines'),
+  Question('big_baby', womenOnly: true),
 ];
 
 // ---------- Result ----------
@@ -72,13 +70,11 @@ enum ScreeningLevel {
   noCriteria, // nothing met today
 }
 
+// Only the level. Titles and advice (BM and EN) are in public_strings.dart.
 class ScreeningResult {
   final ScreeningLevel level;
-  final String title;
-  final String advice;
-  final List<String> reasons;
 
-  const ScreeningResult(this.level, this.title, this.advice, this.reasons);
+  const ScreeningResult(this.level);
 }
 
 // ---------- Calculations ----------
@@ -114,36 +110,18 @@ ScreeningResult checkScreening({
 
   // Step 1: people this self-check is not meant for
   if (age < adultAge) {
-    return const ScreeningResult(
-      ScreeningLevel.underAge,
-      'This self-check is for adults',
-      'Screening for people under 18 uses different criteria. '
-          'Please talk to a doctor or clinic, especially if you feel unwell.',
-      [],
-    );
+    return const ScreeningResult(ScreeningLevel.underAge);
   }
   if (answers[diagnosedId] == true) {
-    return const ScreeningResult(
-      ScreeningLevel.alreadyDiagnosed,
-      'Please continue your clinic follow-up',
-      'This self-check is for people who have not been diagnosed. '
-          'Keep to your clinic appointments and treatment plan.',
-      [],
-    );
+    return const ScreeningResult(ScreeningLevel.alreadyDiagnosed);
   }
 
-  // Step 2: collect symptoms
+  // Step 2: symptoms
   final symptoms = symptomQuestions.where(yes).toList();
 
-  // Step 3: collect Table 2-1 criteria
-  final criteria = <String>[];
-
-  if (sex == Sex.female && answers[gdmId] == true) {
-    criteria.add('History of diabetes during pregnancy'); // Part A
-  }
-  if (answers[prediabetesId] == true) {
-    criteria.add('History of prediabetes'); // Part C
-  }
+  // Step 3: Table 2-1 criteria
+  final partA = sex == Sex.female && answers[gdmId] == true; // GDM
+  final partC = answers[prediabetesId] == true; // prediabetes
 
   final bmi = calculateBmi(heightCm, weightKg);
   final bmiHigh = bmi >= bmiLimit;
@@ -151,58 +129,17 @@ ScreeningResult checkScreening({
   final riskFactors = riskFactorQuestions.where(yes).toList();
 
   // Part B: overweight AND at least one risk factor
-  if ((bmiHigh || waistHigh) && riskFactors.isNotEmpty) {
-    if (bmiHigh) {
-      criteria.add('Your BMI is ${bmi.toStringAsFixed(1)}. '
-          'The Malaysian guideline uses 23 or above for screening.');
-    }
-    if (waistHigh) {
-      criteria.add('Waist measurement above the limit');
-    }
-    criteria.add(riskFactors.length == 1
-        ? 'You reported 1 risk factor for diabetes'
-        : 'You reported ${riskFactors.length} risk factors for diabetes');
-  }
+  final partB = (bmiHigh || waistHigh) && riskFactors.isNotEmpty;
 
   // Step 4: choose one result, most important first
   if (symptoms.isNotEmpty) {
-    return ScreeningResult(
-      ScreeningLevel.hasSymptoms,
-      'Please visit a clinic for a blood test',
-      'You reported symptoms that should be checked. They can have other '
-          'causes, and only a blood test can tell. If you feel very unwell, '
-          'get medical care straight away.',
-      [
-        symptoms.length == 1
-            ? 'You reported 1 symptom that should be checked'
-            : 'You reported ${symptoms.length} symptoms that should be checked',
-        ...criteria,
-      ],
-    );
+    return const ScreeningResult(ScreeningLevel.hasSymptoms);
   }
-  if (criteria.isNotEmpty) {
-    return ScreeningResult(
-      ScreeningLevel.meetsCriteria,
-      'Diabetes screening is recommended',
-      'Please ask a clinic for a diabetes blood test. '
-          'If the result is normal, repeat the test every year.',
-      criteria,
-    );
+  if (partA || partB || partC) {
+    return const ScreeningResult(ScreeningLevel.meetsCriteria);
   }
   if (age >= screeningStartAge) {
-    return const ScreeningResult(
-      ScreeningLevel.ageOnly,
-      'Routine screening is recommended at your age',
-      'Adults are advised to start diabetes screening at age 30. '
-          'If the result is normal, repeat the test every year.',
-      ['Aged 30 or older'],
-    );
+    return const ScreeningResult(ScreeningLevel.ageOnly);
   }
-  return const ScreeningResult(
-    ScreeningLevel.noCriteria,
-    'No screening criteria met today',
-    'This does not rule out diabetes. Check again if your health changes, '
-        'and see a clinic if you develop symptoms.',
-    [],
-  );
+  return const ScreeningResult(ScreeningLevel.noCriteria);
 }

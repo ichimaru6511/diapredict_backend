@@ -2,23 +2,19 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import '../utils/patient_labels.dart'; // dobToText, formatDob (dd/mm/yyyy)
-import 'screening_labels.dart';
+import 'language_switch.dart';
+import 'public_strings.dart';
+import 'screening_result_screen.dart'; // IncompleteNote
 import 'screening_rules.dart';
 import 'screening_summary.dart';
 
 // Screening report: one white sheet, like a short document.
 // Nothing is saved or sent; the user can take a screenshot.
+// The report uses the full labels (with the part in brackets).
 class ScreeningReportScreen extends StatelessWidget {
-  final ScreeningResult result;
   final ScreeningSummary summary;
 
-  const ScreeningReportScreen(
-      {super.key, required this.result, required this.summary});
-
-  static const String _disclaimer =
-      'Based on self-reported information. This is not a diagnosis. '
-      'Laboratory tests are needed to confirm diabetes. Adapted from the '
-      'Malaysian CPG for Type 2 Diabetes, 6th edition (2020).';
+  const ScreeningReportScreen({super.key, required this.summary});
 
   // 170.0 -> '170', 65.5 -> '65.5'
   String _number(double value) {
@@ -34,102 +30,180 @@ class ScreeningReportScreen extends StatelessWidget {
     final s = summary;
     const divider = Divider(height: 14, color: AppColors.border);
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(title: const Text('Screening Report')),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // the white sheet
-              Container(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _ReportHeader(date: _date(s.screeningDate)),
-                    divider,
-                    const _SectionTitle('Personal Details'),
-                    if (s.name.isNotEmpty) _ReportRow('Name', s.name),
-                    _ReportRow('Date of birth',
-                        '${_date(s.dob)} (${s.age} years)'),
-                    _ReportRow('Sex', s.sex == Sex.female ? 'Female' : 'Male'),
-                    divider,
-                    const _SectionTitle('Measurements'),
-                    _ReportRow('Height', '${_number(s.heightCm)} cm'),
-                    _ReportRow('Weight', '${_number(s.weightKg)} kg'),
-                    _ReportRow('BMI', '${s.bmi.toStringAsFixed(1)} kg/m²'),
-                    if (s.waistCm != null)
-                      _ReportRow('Waist', '${_number(s.waistCm!)} cm'),
-                    divider,
-                    const _SectionTitle('Reported Symptoms'),
-                    _BulletList(items: s.symptoms, emptyText: noneReported),
-                    divider,
-                    const _SectionTitle('Identified Risk Factors'),
-                    _BulletList(
-                        items: s.riskFactors, emptyText: noneIdentified),
-                    divider,
-                    const _SectionTitle('Screening Recommendation'),
-                    Text(result.title,
-                        style: _body.copyWith(fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 2),
-                    Text(nextSteps[result.level]!, style: _body),
-                    divider,
-                    const Text(_disclaimer, style: _small),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Not saved or sent. Take a screenshot if you wish to share it.',
-                textAlign: TextAlign.center,
-                style: _small,
-              ),
-            ],
+    // redraw in the new language when the switch is used
+    return ValueListenableBuilder<Lang>(
+      valueListenable: publicLang,
+      builder: (context, lang, _) {
+        final uncertain = s.uncertain;
+        return Scaffold(
+          backgroundColor: AppColors.background,
+          appBar: AppBar(
+            title: PublicAppBarTitle(Txt.reportTitle.of(lang)),
+            actions: const [LanguageSwitch()],
           ),
-        ),
-      ),
+          body: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // the white sheet
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _ReportHeader(
+                          heading: Txt.reportHeading.of(lang),
+                          date:
+                              '${Txt.screeningDate.of(lang)}: '
+                              '${_date(s.screeningDate)}',
+                        ),
+                        divider,
+                        _SectionTitle(Txt.personalDetails.of(lang)),
+                        if (s.name.isNotEmpty)
+                          _ReportRow(Txt.name.of(lang), s.name),
+                        _ReportRow(
+                          Txt.dateOfBirth.of(lang),
+                          '${_date(s.dob)} '
+                          '(${s.age}${Txt.yearsUnit.of(lang)})',
+                        ),
+                        _ReportRow(
+                          Txt.sex.of(lang),
+                          (s.sex == Sex.female ? Txt.female : Txt.male).of(
+                            lang,
+                          ),
+                        ),
+                        divider,
+                        _SectionTitle(Txt.bodyMeasurements.of(lang)),
+                        _ReportRow(
+                          Txt.height.of(lang),
+                          '${_number(s.heightCm)} cm',
+                        ),
+                        _ReportRow(
+                          Txt.weight.of(lang),
+                          '${_number(s.weightKg)} kg',
+                        ),
+                        _ReportRow(
+                          Txt.bmi.of(lang),
+                          '${s.bmi.toStringAsFixed(1)} kg/m²',
+                        ),
+                        _ReportRow(
+                          Txt.waist.of(lang),
+                          s.waistCm == null
+                              ? Txt.notProvided.of(lang)
+                              : '${_number(s.waistCm!)} cm',
+                        ),
+                        divider,
+                        _SectionTitle(Txt.reportedSymptoms.of(lang)),
+                        _BulletList(
+                          items: s.symptoms,
+                          emptyText: Txt.noneReported.of(lang),
+                          lang: lang,
+                        ),
+                        divider,
+                        _SectionTitle(Txt.identifiedRiskFactors.of(lang)),
+                        _BulletList(
+                          items: s.riskFactors,
+                          emptyText: Txt.noneIdentified.of(lang),
+                          lang: lang,
+                        ),
+                        // only when something is uncertain
+                        if (uncertain.isNotEmpty) ...[
+                          divider,
+                          _SectionTitle(Txt.notSureOrMissing.of(lang)),
+                          _BulletList(
+                            items: uncertain,
+                            emptyText: '',
+                            lang: lang,
+                          ),
+                        ],
+                        divider,
+                        _SectionTitle(Txt.screeningRecommendation.of(lang)),
+                        Text(
+                          Txt.levelTitles[s.level]!.of(lang),
+                          style: _body.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          Txt.levelNextSteps[s.level]!.of(lang),
+                          style: _body,
+                        ),
+                        if (s.outcome.isIncomplete) ...[
+                          const SizedBox(height: 8),
+                          IncompleteNote(
+                            text: incompleteMessage(s.level).of(lang),
+                          ),
+                        ],
+                        divider,
+                        Text(Txt.disclaimer.of(lang), style: _small),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    Txt.notSaved.of(lang),
+                    textAlign: TextAlign.center,
+                    style: _small,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
 
 // body text 14, small text 12 (the smallest sizes allowed)
-const TextStyle _body =
-    TextStyle(fontSize: 14, height: 1.35, color: AppColors.textPrimary);
-const TextStyle _small =
-    TextStyle(fontSize: 12, height: 1.35, color: AppColors.textSecondary);
+const TextStyle _body = TextStyle(
+  fontSize: 14,
+  height: 1.35,
+  color: AppColors.textPrimary,
+);
+const TextStyle _small = TextStyle(
+  fontSize: 12,
+  height: 1.35,
+  color: AppColors.textSecondary,
+);
 
 // Header: app name, report title, screening date.
 class _ReportHeader extends StatelessWidget {
+  final String heading;
   final String date;
 
-  const _ReportHeader({required this.date});
+  const _ReportHeader({required this.heading, required this.date});
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('DiaPredict',
-            style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: AppColors.primary)),
+        const Text(
+          'DiaPredict',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: AppColors.primary,
+          ),
+        ),
         const SizedBox(height: 2),
-        const Text('Diabetes Self-Screening Report',
-            style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary)),
+        Text(
+          heading,
+          style: const TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary,
+          ),
+        ),
         const SizedBox(height: 2),
-        Text('Screening date: $date', style: _small),
+        Text(date, style: _small),
       ],
     );
   }
@@ -144,11 +218,14 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
-      child: Text(text,
-          style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: AppColors.primaryDark)),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+          color: AppColors.primaryDark,
+        ),
+      ),
     );
   }
 }
@@ -168,9 +245,12 @@ class _ReportRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-              flex: 2,
-              child: Text(label,
-                  style: _body.copyWith(color: AppColors.textSecondary))),
+            flex: 2,
+            child: Text(
+              label,
+              style: _body.copyWith(color: AppColors.textSecondary),
+            ),
+          ),
           const SizedBox(width: 8),
           Expanded(flex: 3, child: Text(value, style: _body)),
         ],
@@ -180,18 +260,24 @@ class _ReportRow extends StatelessWidget {
 }
 
 // Bullet list, or a "none" text when empty.
+// Full labels, so "(type unknown)" and the medical terms are kept.
 class _BulletList extends StatelessWidget {
-  final List<String> items;
+  final List<Tx> items;
   final String emptyText;
+  final Lang lang;
 
-  const _BulletList({required this.items, required this.emptyText});
+  const _BulletList({
+    required this.items,
+    required this.emptyText,
+    required this.lang,
+  });
 
   @override
   Widget build(BuildContext context) {
     if (items.isEmpty) return Text(emptyText, style: _body);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: items.map((i) => Text('• $i', style: _body)).toList(),
+      children: [for (final i in items) Text('• ${i.of(lang)}', style: _body)],
     );
   }
 }

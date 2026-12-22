@@ -187,7 +187,18 @@ class _LoginScreenState extends State<LoginScreen> {
                             );
                           },
                     icon: const Icon(Icons.health_and_safety_outlined),
-                    label: const Text('Public self-check (no account needed)'),
+                    // BM first (the self-check's default language), EN below
+                    label: const Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('Saringan kendiri awam (tanpa akaun)',
+                            textAlign: TextAlign.center),
+                        Text('Public self-check (no account)',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                                fontSize: 13, fontWeight: FontWeight.w400)),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 8),
 
