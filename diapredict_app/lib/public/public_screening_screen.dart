@@ -49,6 +49,11 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
 
   int _step = 0; // 0 = step 1 ... 3 = step 4
 
+  // True after Next found a problem on this step. From then on every
+  // field is checked again while the user types, so a fixed field loses
+  // its error at once. Before Next, no errors are shown.
+  bool _showErrors = false;
+
   // current language (the whole screen is redrawn when it changes)
   Lang get _lang => publicLang.value;
 
@@ -150,7 +155,10 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
   }
 
   void _goToStep(int step) {
-    setState(() => _step = step);
+    setState(() {
+      _step = step;
+      _showErrors = false; // a new step starts without errors
+    });
     // each new step starts at the top of the page
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
@@ -160,6 +168,7 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
   void _next() {
     final invalid = _formKey.currentState!.validateGranularly();
     if (invalid.isNotEmpty) {
+      setState(() => _showErrors = true);
       Scrollable.ensureVisible(
         invalid.first.context,
         alignment: 0.1,
@@ -550,7 +559,7 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
             const SizedBox(height: 16),
             _numberField(
               _waist,
-              Txt.waistOptional,
+              Txt.waistLabel,
               Icons.straighten,
               'waist',
               helper: Txt.waistHelp,
@@ -608,20 +617,18 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           child: Row(
             children: [
+              // Back takes only the width of its text, so the main
+              // button has room for "Lihat keputusan" on one line.
               if (_step > 0) ...[
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: _back,
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: AppColors.surface,
-                      foregroundColor: AppColors.primary,
-                      side: const BorderSide(color: AppColors.primary),
-                    ),
-                    child: Text(
-                      Txt.back.of(_lang),
-                      textAlign: TextAlign.center,
-                    ),
+                OutlinedButton(
+                  onPressed: _back,
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: AppColors.surface,
+                    foregroundColor: AppColors.primary,
+                    side: const BorderSide(color: AppColors.primary),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
                   ),
+                  child: Text(Txt.back.of(_lang)),
                 ),
                 const SizedBox(width: 12),
               ],
@@ -631,6 +638,7 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.primary,
                     foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
                   ),
                   child: Text(
                     (_resultIsNext ? Txt.seeResult : Txt.next).of(_lang),
@@ -668,6 +676,10 @@ class _PublicScreeningScreenState extends State<PublicScreeningScreen> {
             body: SafeArea(
               child: Form(
                 key: _formKey,
+                // after a failed Next: re-check the fields on every change
+                autovalidateMode: _showErrors
+                    ? AutovalidateMode.always
+                    : AutovalidateMode.disabled,
                 // Not a ListView: a ListView can skip validating
                 // off-screen fields.
                 child: SingleChildScrollView(

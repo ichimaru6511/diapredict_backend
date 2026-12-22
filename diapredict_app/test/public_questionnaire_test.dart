@@ -9,6 +9,7 @@ import 'package:diapredict_app/public/public_strings.dart';
 import 'package:diapredict_app/public/screening_answers.dart';
 import 'package:diapredict_app/public/screening_rules.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -279,5 +280,153 @@ void main() {
     await tapText(tester, 'Seterusnya');
     expect(tester.getCenter(find.text('Tidak').first).dy,
         greaterThan(tester.getCenter(find.text('Ya').first).dy));
+  });
+
+  // ---------- Bottom bar: "Lihat keputusan" on one line ----------
+
+  // True when the text is drawn on one line (its laid-out width is at
+  // least the width it needs on a single line).
+  bool isOneLine(WidgetTester tester, String text) {
+    final p = tester.renderObject<RenderParagraph>(find.text(text));
+    return p.getMaxIntrinsicWidth(double.infinity) <= p.size.width + 0.5;
+  }
+
+  for (final width in [320.0, 360.0]) {
+    testWidgets('"Lihat keputusan" stays on one line at $width px, BM and EN',
+        (tester) async {
+      await loadRealFont(tester);
+      tester.view.physicalSize = Size(width, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      // same button text size and weight as the app theme
+      const buttonText = TextStyle(
+          fontFamily: 'Roboto', fontSize: 16, fontWeight: FontWeight.w600);
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(
+          fontFamily: 'Roboto',
+          filledButtonTheme: FilledButtonThemeData(
+              style: FilledButton.styleFrom(
+                  minimumSize: const Size(64, 52), textStyle: buttonText)),
+          outlinedButtonTheme: OutlinedButtonThemeData(
+              style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(64, 52), textStyle: buttonText)),
+        ),
+        home: const PublicScreeningScreen(),
+      ));
+      await tester.pumpAndSettle();
+      await fillStep1(tester);
+      await tapText(tester, 'Seterusnya');
+      await tapText(tester, 'Ya', index: 0); // Q1 Yes: result is next
+      expect(find.text('Kembali'), findsOneWidget);
+      expect(isOneLine(tester, 'Lihat keputusan'), isTrue);
+      expect(isOneLine(tester, 'Kembali'), isTrue);
+
+      await tapText(tester, 'EN');
+      expect(isOneLine(tester, 'See my result'), isTrue);
+      expect(isOneLine(tester, 'Back'), isTrue);
+    });
+  }
+
+  // ---------- Errors are updated once the user fixes a field ----------
+
+  testWidgets('no errors before Next; a fixed field loses its error at once',
+      (tester) async {
+    await openForm(tester);
+    final name = find.widgetWithText(TextFormField, 'Nama penuh');
+    final height = find.widgetWithText(TextFormField, 'Tinggi (cm)');
+    const heightError = 'Masukkan nilai antara 100 hingga 250';
+
+    // a wrong value before Next shows no error yet
+    await tester.enterText(height, '5');
+    await tester.pump();
+    expect(find.text(heightError), findsNothing);
+
+    await tapText(tester, 'Seterusnya');
+    expect(find.text('Sila masukkan nama penuh'), findsOneWidget);
+    expect(find.text(heightError), findsOneWidget);
+    expect(find.text('Sila pilih jantina'), findsOneWidget);
+
+    // fixing the name removes only the name error
+    await tester.enterText(name, 'Siti Aminah');
+    await tester.pump();
+    expect(find.text('Sila masukkan nama penuh'), findsNothing);
+    expect(find.text(heightError), findsOneWidget);
+
+    // the height error follows what is typed
+    await tester.enterText(height, '160');
+    await tester.pump();
+    expect(find.text(heightError), findsNothing);
+    await tester.enterText(height, '1600');
+    await tester.pump();
+    expect(find.text(heightError), findsOneWidget);
+    await tester.enterText(height, '160');
+    await tester.pump();
+
+    await tapText(tester, 'Perempuan');
+    expect(find.text('Sila pilih jantina'), findsNothing);
+
+    // nothing typed or chosen was lost
+    expect(find.text('Siti Aminah'), findsOneWidget);
+    expect(find.text('160'), findsOneWidget);
+    expect(find.byIcon(Icons.check), findsOneWidget); // Perempuan chosen
+  });
+
+  testWidgets('a new step starts without errors; answer errors clear on tap',
+      (tester) async {
+    await openForm(tester);
+    await tapText(tester, 'Seterusnya'); // errors on step 1
+    await fillStep1(tester);
+    await tapText(tester, 'Seterusnya');
+
+    // step 2 starts clean, even after the errors on step 1
+    expect(find.text('Langkah 2 daripada 4'), findsOneWidget);
+    expect(find.text('Sila pilih satu jawapan'), findsNothing);
+
+    await tapText(tester, 'Seterusnya');
+    expect(find.text('Sila pilih satu jawapan'), findsNWidgets(3));
+    await tapText(tester, 'Tidak', index: 0);
+    expect(find.text('Sila pilih satu jawapan'), findsNWidgets(2));
+
+    // back to step 1: no errors, everything kept
+    await tapText(tester, 'Kembali');
+    expect(find.text('Sila masukkan nama penuh'), findsNothing);
+    expect(find.text('Siti Aminah'), findsOneWidget);
+  });
+
+  // ---------- App bar title in the same place on all three pages ----------
+
+  testWidgets('app bar title starts at the same place on form, result and '
+      'report', (tester) async {
+    tester.view.physicalSize = const Size(360, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    // opened from another page, like from the login screen
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => const PublicScreeningScreen())),
+          child: const Text('open'),
+        ),
+      ),
+    ));
+    await tapText(tester, 'open');
+    double titleLeft() =>
+        tester.getTopLeft(find.byType(PublicAppBarTitle).last).dx;
+    final formLeft = titleLeft();
+
+    await fillStep1(tester);
+    await tapText(tester, 'Seterusnya');
+    await answerAllNo(tester);
+    await tapText(tester, 'Seterusnya');
+    await answerAllNo(tester);
+    await tapText(tester, 'Seterusnya');
+    await answerAllNo(tester);
+    await tapText(tester, 'Lihat keputusan');
+    expect(find.text('Keputusan Saringan'), findsOneWidget);
+    expect(titleLeft(), formLeft);
+
+    await tapText(tester, 'Lihat Laporan Saringan');
+    expect(titleLeft(), formLeft);
   });
 }

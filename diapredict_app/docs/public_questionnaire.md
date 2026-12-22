@@ -17,7 +17,7 @@ Standard answers: Ya / Tidak / Tidak pasti (Yes / No / Not sure).
 | Jantina: Perempuan / Lelaki | Sex: Female / Male | Yes | Waist limits; women-only items |
 | Tinggi (cm) | Height (cm) | Yes | BMI ≥23, Table 2-1 B |
 | Berat (kg) | Weight (kg) | Yes | BMI ≥23, Table 2-1 B |
-| Lilitan pinggang (cm), pilihan | Waist (cm), optional | No | ≥80 cm women, ≥90 cm men, Table 2-1 B |
+| Lilitan pinggang (cm). Helper: "Pilihan. Ukur keliling pinggang, jika ada pita pengukur." | Waist (cm). Helper: "Optional. Measure around your waist, if you have a tape." | No | ≥80 cm women, ≥90 cm men, Table 2-1 B |
 
 ## Step 2. Sejarah kesihatan / Health history
 

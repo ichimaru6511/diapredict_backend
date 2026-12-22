@@ -59,13 +59,13 @@ class Txt {
   static const male = Tx('Lelaki', 'Male');
   static const heightCm = Tx('Tinggi (cm)', 'Height (cm)');
   static const weightKg = Tx('Berat (kg)', 'Weight (kg)');
-  static const waistOptional = Tx(
-    'Lilitan pinggang (cm), pilihan',
-    'Waist (cm), optional',
+  static const waistLabel = Tx(
+    'Lilitan pinggang (cm)',
+    'Waist (cm)',
   );
   static const waistHelp = Tx(
-    'Ukur keliling pinggang, jika ada pita pengukur',
-    'Measure around your waist, if you have a tape',
+    'Pilihan. Ukur keliling pinggang, jika ada pita pengukur.',
+    'Optional. Measure around your waist, if you have a tape.',
   );
 
   static const back = Tx('Kembali', 'Back');
@@ -529,7 +529,7 @@ class Txt {
     male,
     heightCm,
     weightKg,
-    waistOptional,
+    waistLabel,
     waistHelp,
     back,
     next,
