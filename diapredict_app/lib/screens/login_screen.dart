@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../utils/auth_errors.dart';
 import '../services/audit_log.dart';
 import '../services/supa.dart';
+import '../public/public_screening_screen.dart';
 import 'register_screen.dart';
 import 'reset_password_screen.dart';
 
@@ -170,7 +171,25 @@ class _LoginScreenState extends State<LoginScreen> {
                           : const Text('Login', style: TextStyle(fontSize: 16)),
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 8),
+
+                  // public self-check: opens without logging in
+                  TextButton.icon(
+                    onPressed: _loading
+                        ? null
+                        : () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) =>
+                                    const PublicScreeningScreen(),
+                              ),
+                            );
+                          },
+                    icon: const Icon(Icons.health_and_safety_outlined),
+                    label: const Text('Public self-check (no account needed)'),
+                  ),
+                  const SizedBox(height: 8),
 
                   // go to register
                   Row(
